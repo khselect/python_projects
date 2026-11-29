@@ -165,6 +165,7 @@ def build(df: pd.DataFrame, source_name: str, hi: int = 4, lo: int = -4, prices:
         },
         "markets": markets(prices, wk.index[0] - pd.Timedelta(days=6)) if prices is not None and len(wk) else None,
         "assets": _assets(df, prices, hi, lo),
+        "prob": _prob(df, prices),
         "notice": {"fred": NOTICE, "terms_url": TERMS_URL, "internal_only": sorted(INTERNAL_ONLY)},
     }
 
@@ -172,6 +173,15 @@ def build(df: pd.DataFrame, source_name: str, hi: int = 4, lo: int = -4, prices:
 def _assets(df: pd.DataFrame, prices: pd.DataFrame | None, hi: int, lo: int) -> dict | None:
     try:  # 자산군 가이드(F17) 실패가 국면 게시를 막지 않게
         return asset_guide(df, prices, hi, lo)
+    except Exception:
+        return None
+
+
+def _prob(df: pd.DataFrame, prices: pd.DataFrame | None) -> dict | None:
+    try:  # 확률 모형(v0.26) 실패가 국면 게시를 막지 않게
+        from pf.macro.prob import prob_regime
+
+        return prob_regime(df, prices[SPX]) if prices is not None and SPX in prices else None
     except Exception:
         return None
 

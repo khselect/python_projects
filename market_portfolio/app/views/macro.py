@@ -7,7 +7,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from charts import market_compare, ratio_chart, regime_history, regime_long, score_breakdown
+from charts import calibration_chart, market_compare, ratio_chart, regime_history, regime_long, score_breakdown
 from common import tip
 from pf.macro.evaluate import load_eval
 from pf.macro.publish import MACRO_PATH, history_path
@@ -112,6 +112,39 @@ labels = {k: v["name"] for k, v in layers.items()} or {"macro": "매크로 층"}
 for ind in d["indicators"]:
     ind.setdefault("layer", "macro")
 st.plotly_chart(score_breakdown(d["indicators"], labels), width="stretch", config={"displayModeBar": False})
+
+# ── 확률로 보기 (v0.26) ──────────────────────────────────
+pr = d.get("prob")
+if pr and pr.get("targets"):
+    T = pr["targets"]
+    st.markdown(f"**확률로 보기 — 향후 {pr['horizon']}거래일**", help=tip("prob_regime"))
+    BADGE_S = {"예측력 있음": "blue", "예측력 약함": "orange", "참고 어려움": "gray"}
+    cols = st.columns(len(T))
+    for col, (k, t) in zip(cols, T.items()):
+        with col.container(border=True):
+            st.markdown(f"**{t['name']}** · {t['desc']}")
+            st.badge(f"{t['strength']} (검증 Brier 개선 {t['eval']['skill']:+.2f} · AUC {t['eval']['auc']:.2f})",
+                     color=BADGE_S.get(t["strength"], "gray"))
+            m1, m2 = st.columns(2)
+            m1.metric("모형 확률", f"{t['p']:.0%}", help=f"90% 구간 {t['lo']:.0%}~{t['hi']:.0%} (계수 불확실성만 — 모형 오차는 아래 '과거 같은 예측 구간'으로 보세요)")
+            m2.metric("기본 비율", f"{t['base']:.0%}", help=f"학습 기간({t['train'][0]}~{t['train'][1]}) 전체에서 일어난 비율")
+            sb = t.get("same_bin")
+            if sb:
+                st.caption(f"과거 표본 밖에서 예측이 {sb['bin'][0]:.0%}~{sb['bin'][1]:.0%}였던 {sb['n']:,}일 중 실제 **{sb['obs']:.0%}** "
+                           f"(평균 예측 {sb['pred']:.0%})  \n90% 구간 {t['lo']:.0%}~{t['hi']:.0%} · 학습 {t['n_train']:,}일 · 기준일 {pr['asof']}")
+    with st.expander("확률 모형 검증 — 보정 그래프와 방법"):
+        tabs = st.tabs([t["name"] for t in T.values()])
+        for tab, t in zip(tabs, T.values()):
+            e = t["eval"]
+            with tab:
+                st.plotly_chart(calibration_chart(e["calibration"]), width="stretch", config={"displayModeBar": False})
+                st.caption(f"표본 밖 {e['period'][0]}~{e['period'][1]} · {e['n_days']:,}일(겹치지 않는 {pr['horizon']}일 묶음 약 {e['n_independent']}개) · "
+                           f"실제 비율 {e['rate']:.0%} · Brier {e['brier']:.3f} (기본 비율 {e['brier_base']:.3f}) · log loss {e['logloss']:.3f}. "
+                           "점이 대각선 아래면 그 구간에서 모형이 실제보다 높게 말했다는 뜻입니다.")
+        st.caption(f"로지스틱 회귀(L2, λ={pr['lambda']:.0f}) · 입력: {', '.join(pr['features'].values())}. "
+                   f"검증은 2012년부터 해마다 그 이전 자료로만 다시 학습해 그 해를 예측(라벨 겹침 {pr['horizon']}거래일 제외). "
+                   "63거래일 안 −10% 하락 확률은 같은 검증에서 기본 비율보다 거의 나아지지 않아 싣지 않았습니다 — "
+                   "변동성은 예측되지만 큰 하락의 시점은 잘 예측되지 않습니다. 국면 점수를 대신하지 않는 참고 정보입니다.")
 
 # ── 비교 기준 (상대 기준) ─────────────────────────────────
 if "compare_base" not in st.session_state:

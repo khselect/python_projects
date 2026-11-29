@@ -393,3 +393,19 @@ def valuation_gap_chart(v: dict, height: int = 200) -> go.Figure:
     fig.update_layout(showlegend=False, margin=dict(l=8, r=76, t=8, b=8))
     fig.update_xaxes(ticksuffix="", tickformat="%y", range=_val_range(v))
     return fig
+
+
+def calibration_chart(cal: list[dict], height: int = 240) -> go.Figure:
+    """보정 그래프: 예측 구간별 평균 예측(가로) vs 실제 비율(세로). 대각선 위에 있을수록 정직한 확률."""
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=[0, 100], y=[0, 100], mode="lines", line=dict(color=GRID, dash="dot"),
+                             name="완벽한 보정", hoverinfo="skip"))
+    fig.add_trace(go.Scatter(
+        x=[c["pred"] * 100 for c in cal], y=[c["obs"] * 100 for c in cal], mode="lines+markers",
+        marker=dict(size=[max(6, min(18, c["n"] ** 0.5 / 2)) for c in cal], color=MEDIAN), line=dict(color=MEDIAN),
+        name="표본 밖 실제", customdata=[[c["n"], c["bin"][0] * 100, c["bin"][1] * 100] for c in cal],
+        hovertemplate="예측 %{customdata[1]:.0f}~%{customdata[2]:.0f}% 구간 · 평균 예측 %{x:.0f}%<br>실제 %{y:.0f}% · %{customdata[0]}일<extra></extra>"))
+    fig = _layout(fig, height, "예측 확률", "실제 비율 (%)")
+    fig.update_xaxes(range=[0, 100])
+    fig.update_yaxes(range=[0, 100], ticksuffix="%")
+    return fig

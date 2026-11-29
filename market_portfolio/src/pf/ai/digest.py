@@ -97,6 +97,19 @@ def _indicator_fact(ind: dict) -> str:
     return f"{name}: {s}{detail}{since}"
 
 
+def _prob_facts(pr: dict | None) -> list[str]:
+    """확률로 보기(v0.26) — 확률마다 기본 비율·검증·과거 같은 예측 구간의 실제 비율을 함께."""
+    out = []
+    for t in ((pr or {}).get("targets") or {}).values():
+        e, sb = t["eval"], t.get("same_bin")
+        s = (f"확률 모형: {t['desc']} 확률 {round(t['p'] * 100):d}% (기본 비율 {round(t['base'] * 100):d}%, {t['strength']}, "
+             f"표본 밖 검증 {e['period'][0]}~{e['period'][1]} Brier 개선 {e['skill']:+.2f})")
+        if sb:
+            s += f"; 과거 같은 예측 구간 {sb['n']}일 중 실제 {round(sb['obs'] * 100):d}%"
+        out.append(s)
+    return out
+
+
 def _asset_facts(ag: dict | None) -> list[str]:
     """F17 자산군 가이드 — 현재 국면 카드 4개만 (근거가 길면 느려짐)."""
     if not ag or not (ag.get("stats") or {}).get(ag.get("current")):
@@ -148,6 +161,7 @@ def macro_digest(macro: dict) -> Digest:
         if c:
             facts.append(f"{m}개월 전({c['date']}) 국면 점수 {fmt_score(c['score'])}, '{c['regime']}'")
     facts += _asset_facts(macro.get("assets"))
+    facts += _prob_facts(macro.get("prob"))
     mk = macro.get("markets")
     if mk and mk.get("change"):
         chg = ", ".join(f"{mk['names'][k]} {pct(v)}" for k, v in mk["change"].items())
