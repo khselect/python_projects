@@ -80,7 +80,7 @@ th = d["thresholds"]
 layers = d.get("layers") or {}
 
 # ── 국면 배너 ────────────────────────────────────────────
-c1, c2, c3 = st.columns([1, 1.5, 2])
+c1, c2, c3 = st.columns([1, 1.7, 1.8])
 c1.metric("국면 점수", f"{fmt_score(d['score'])} / {rng}", help=tip("regime_score"))
 c2.metric("국면", d["regime"], help=f"+{th['expansion']} 이상 확장 · {th['riskoff']} 이하 위험회피 · 그 사이 중립·전환 · 급변 규칙 우선")
 lay = " · ".join(f"{v['name']} {fmt_score(v['score'])}/{v['n']} ({v['confirm_days']}일 확정)" for v in layers.values())

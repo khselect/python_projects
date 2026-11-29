@@ -22,9 +22,21 @@ pages = [
     st.Page("views/ticker.py", title="V. 종목 상세", url_path="ticker"),
 ]
 
+# 3분할 폭: 사이드바 300→220px, 본문 좌우 여백 5→4rem으로 줄인 만큼 오른쪽 패널을 넓힌다
+# (1500px 화면 기준 가운데 ≈ 750px 유지, 패널 ≈ 230 → 340px, 약 1.5배)
+LAYOUT_CSS = """
+<style>
+section[data-testid="stSidebar"] { width: 220px !important; min-width: 220px !important; }
+@media (min-width: 900px) {
+  div[data-testid="stMainBlockContainer"] { padding-left: 4rem; padding-right: 4rem; }
+}
+</style>
+"""
+
 nav = st.navigation(pages)
+st.html(LAYOUT_CSS)
 sidebar()
-center, right = st.columns([3, 1], gap="large")
+center, right = st.columns([2.05, 1], gap="large")
 with right:  # 패널을 먼저 그린다 — 화면이 자료 없음으로 st.stop()해도 패널은 남도록
     render_panel(nav.url_path)
 with center:
