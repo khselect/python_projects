@@ -168,3 +168,52 @@ def test_missing_market_inputs_leave_signal_empty():
     px, fred = _market_frame()
     df = compute(px[["DBC", "RSP", "SPY"]], {k: v for k, v in fred.items() if k != "DGS2"})
     assert df[["sig_vix", "sig_trend", "sig_sectors", "sig_rates"]].iloc[-1].isna().all()
+
+
+def _stress_inputs(vix_path, ndx_path):
+    from pf.macro.indicators import DEFAULT_MARKET
+
+    idx = pd.bdate_range("2024-01-01", periods=len(vix_path))
+    vix, ndx = pd.Series(vix_path, index=idx, dtype=float), pd.Series(ndx_path, index=idx, dtype=float)
+    dd = ndx / ndx.cummax() - 1
+    return vix, ndx, dd, dict(DEFAULT_MARKET)
+
+
+def test_stress_recovery_exit_after_deep_crash():
+    """v0.25: 폭락 뒤 바닥에서 +25% 반등·VIX 절반 이하면, 고점 대비 −15%·VIX 25 수준 조건 전이라도 5일 뒤 해제."""
+    from pf.macro.indicators import stress_state
+
+    # 100 → 50(−50%) 폭락, VIX 80까지; 이후 62.5(+25% 반등, 고점 대비 −37.5%)·VIX 30(최고의 37.5%)에 머묾
+    ndx = [100] * 5 + list(np.linspace(100, 50, 20)) + [62.5] * 15
+    vix = [15] * 5 + list(np.linspace(20, 80, 20)) + [30] * 15
+    v, n, dd, mk = _stress_inputs(vix, ndx)
+    s = stress_state(v, n, dd, mk)
+    assert s["stress"].iloc[24] == 1                      # 폭락 중 급변
+    assert s["stress"].iloc[25 + 3] == 1                  # 회복 4일째: 아직 유지 (5일 연속 필요)
+    assert s["stress"].iloc[25 + 4] == 0                  # 5일째 해제
+    assert s["stress"].iloc[-1] == 0                      # VIX 30·−37.5%가 남아도 '수준'만으로는 다시 켜지지 않음
+    mk22 = {**mk, "stress_recover_vix_drop": 1.0}         # 회복 해제를 끄면(v0.22) 끝까지 유지
+    assert stress_state(v, n, dd, mk22)["stress"].iloc[-1] == 1
+
+
+def test_stress_reenters_on_fresh_shock_only():
+    from pf.macro.indicators import stress_state
+
+    ndx = [100] * 5 + list(np.linspace(100, 50, 20)) + [62.5] * 10 + [62.5] * 5 + [45] * 3
+    vix = [15] * 5 + list(np.linspace(20, 80, 20)) + [30] * 10 + [30] * 5 + [50] * 3
+    v, n, dd, mk = _stress_inputs(vix, ndx)
+    s = stress_state(v, n, dd, mk)["stress"]
+    assert s.iloc[25 + 4] == 0 and s.iloc[-4] == 0       # 회복으로 해제, 수준만 남은 동안 꺼짐
+    assert s.iloc[-3] == 1                                # 새 저점(21일 최저)·VIX 급등 → 다시 켜짐
+
+
+def test_stress_first_entry_unchanged_and_level_exit_still_works():
+    from pf.macro.indicators import stress_state
+
+    vix = [15] * 30 + [32] + [28] * 5 + [20] * 7
+    ndx = [100] * len(vix)
+    v, n, dd, mk = _stress_inputs(vix, ndx)
+    s = stress_state(v, n, dd, mk)
+    assert s["stress"].iloc[30] == 1                      # VIX 30 이상 → 즉시
+    assert s["stress"].iloc[35] == 1                      # VIX 28: 수준·회복 둘 다 아님 → 유지 (v0.22와 같음)
+    assert s["stress"].iloc[36 + 4] == 0 and s["stress"].iloc[36 + 3] == 1   # VIX 20이 5일 → 해제

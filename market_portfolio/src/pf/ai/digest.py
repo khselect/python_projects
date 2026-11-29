@@ -134,8 +134,12 @@ def macro_digest(macro: dict) -> Digest:
             why = [w for w, on in (("VIX 30 이상", stress.get("vix")), ("나스닥100 고점 대비 −20% 이하", stress.get("ndx_dd"))) if on]
             facts.append(f"급변 규칙 발동{since}({', '.join(why)}): 점수와 관계없이 위험회피(급변)로 표시")
         else:
-            facts.append(f"급변 규칙 유지{since}: 진입 조건은 풀렸지만 해제 조건(VIX 25 미만이고 나스닥100 고점 대비 −15%보다 회복이 "
-                         f"{stress.get('exit_days', 5)}거래일 연속) 충족 전, 진정 {stress.get('calm_run', 0)}거래일째")
+            facts.append(f"급변 규칙 유지{since}: 진입 조건은 풀렸지만 해제 조건 충족 전, 진정 {stress.get('calm_run', 0)}거래일째 "
+                         f"({stress.get('exit_days', 5)}거래일 연속이면 해제)")
+        rc = stress.get("recovery")
+        if rc:
+            facts.append(f"급변 회복 진행: VIX 진입 뒤 최고 대비 {pct(rc['vix_from_peak'])}(회복 기준 {pct(rc['vix_need'])}), "
+                         f"나스닥100 진입 뒤 최저 대비 {pct(rc['ndx_from_low'])}(회복 기준 {pct(rc['ndx_need'])})")
     layer_of = {"macro": "매크로 층", "market": "시장 층"}
     facts += [f"[{layer_of.get(i.get('layer', 'macro'))}] " + _indicator_fact(i) for i in inds]
     facts += macro_history_facts(macro)  # 비교 문장 (코드 계산: 2년 중 위치, 국면 지속, VIX 1년 중 위치)

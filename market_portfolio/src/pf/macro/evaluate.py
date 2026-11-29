@@ -3,7 +3,8 @@
 신뢰성공학의 탐지 성능 관점: 탐지 지연(lead/lag)과 오경보율을 설계안별로 비교한다.
   v6   기존안(v0.20): 매크로 층 6개, 경계 ±3, 급변 규칙 없음
   v10i v0.21: 매크로 6 + 시장 4 = 10개, 경계 ±4, 급변 규칙 즉시 해제
-  v10  현재안(v0.22): v10i + 급변 해제 히스테리시스 (VIX < 25 · 나스닥100 −15%보다 회복 5거래일 연속)
+  v10h v0.22: v10i + 급변 해제 히스테리시스 (VIX < 25 · 나스닥100 −15%보다 회복 5거래일 연속, 수준 기준)
+  v10  현재안(v0.25): v10h + 회복 해제(VIX 진입 뒤 최고의 절반 이하 · 나스닥100 진입 뒤 최저 +20%) + 해제 뒤 새 충격만 재진입
 
 스트레스 구간(정답 사건): S&P 500이 **52주 고점** 대비 −15% 이상 하락한 구간 (고점 → 저점).
   v0.21은 역대 최고가 기준이라 2008 하락이 2013 신고가까지 한 구간으로 이어져 2010·2011 하락이 빠졌다.
@@ -74,7 +75,7 @@ def episodes(px: pd.Series, depth: float = EPISODE_DD, window: int = 252) -> lis
 def riskoff_flags(df: pd.DataFrame, variant: str, hi: int, lo: int) -> pd.Series:
     if variant == "v6":
         return df["score_macro"] <= -3
-    col = "stress_entry" if variant == "v10i" else "stress"
+    col = {"v10i": "stress_entry", "v10h": "stress_v22"}.get(variant, "stress")
     st = df[col] == 1 if col in df else False
     return (df["score"] <= lo) | st
 
@@ -118,6 +119,16 @@ def score_variant(df: pd.DataFrame, px: pd.Series, eps: list[dict], variant: str
         rebound.iloc[k + 1:k + 1 + REBOUND_DAYS] = True
     lag_days = false_days & rebound
     pure_false = false_days & ~rebound
+    # 판별력: 위험회피였던 날과 그 외 날의 이후 63거래일 안 −10% 이상 낙폭 확률 (탐지·오경보와 별개로, 신호가 위험을 가르는가)
+    arr = px.to_numpy(float)
+    mdd = np.full(len(arr), np.nan)
+    for k in range(len(arr) - FA_HORIZON):
+        w = arr[k:k + FA_HORIZON + 1]
+        mdd[k] = (w / np.maximum.accumulate(w) - 1).min()
+    ok = ~np.isnan(mdd)
+    rv = ro.to_numpy()
+    p_dd = {lab: (round(float((mdd[ok & m] <= -0.10).mean()), 3) if (ok & m).any() else None)
+            for lab, m in (("riskoff", rv), ("other", ~rv))}
     lags = [r["lag_from_peak"] for r in rows if r["lag_from_peak"] is not None and not r["already_on"]]
     vs = [r["vs_confirm10"] for r in rows if r["vs_confirm10"] is not None and not r["already_on"]]
     return {
@@ -135,6 +146,7 @@ def score_variant(df: pd.DataFrame, px: pd.Series, eps: list[dict], variant: str
         "rebound_lag_share": round(float(lag_days.mean()), 3),
         "pure_false_share": round(float(pure_false.mean()), 3),
         "riskoff_in_episodes": round(float((ro & in_ep).sum() / max(in_ep.sum(), 1)), 3),
+        "p_dd10_riskoff": p_dd["riskoff"], "p_dd10_other": p_dd["other"],
     }
 
 
@@ -152,7 +164,8 @@ def evaluate(df: pd.DataFrame, px: pd.Series, hi: int, lo: int) -> dict:
         "variants": {
             "v6": {"name": "기존안 — 매크로 6개, ±3", **score_variant(d, p, eps, "v6", 3, -3)},
             "v10i": {"name": f"v0.21 — 10개, ±{hi} + 급변(즉시 해제)", **score_variant(d, p, eps, "v10i", hi, lo)},
-            "v10": {"name": f"현재안 — 10개, ±{hi} + 급변(해제 히스테리시스)", **score_variant(d, p, eps, "v10", hi, lo)},
+            "v10h": {"name": f"v0.22 — 10개, ±{hi} + 급변(수준 해제 히스테리시스)", **score_variant(d, p, eps, "v10h", hi, lo)},
+            "v10": {"name": f"현재안 — 10개, ±{hi} + 급변(수준·회복 해제, 새 충격만 재진입)", **score_variant(d, p, eps, "v10", hi, lo)},
         },
         "rules": {"episode_dd": EPISODE_DD, "confirm_dd": CONFIRM_DD, "fa_horizon": FA_HORIZON, "fa_dd": FA_DD},
     }
@@ -176,8 +189,8 @@ def report(res: dict) -> str:
     lines = [f"국면 점수 검증 {res['period'][0]} ~ {res['period'][1]} ({res.get('source', '')})",
              f"스트레스 구간 (S&P 500 52주 고점 대비 {EPISODE_DD:.0%} 이상): {len(res['episodes'])}개"]
     vs = res["variants"]
-    v6, v10 = vs["v6"], vs["v10"]
-    lines.append(f"{'고점':<11} {'저점':<11} {'낙폭':>6}  {'기존안 탐지(지연)':<22} {'현재안 탐지(지연)':<22}")
+    v6, v10 = vs.get("v10h", vs["v6"]), vs["v10"]
+    lines.append(f"{'고점':<11} {'저점':<11} {'낙폭':>6}  {'v0.22 탐지(지연)':<22} {'현재안 탐지(지연)':<22}")
     for e, a, b in zip(res["episodes"], v6["per_episode"], v10["per_episode"]):
         fmt = lambda r: ("놓침" if r["detected"] is None else ("고점 전부터 위험회피" if r["already_on"] else  # noqa: E731
                          f"{r['detected']} ({r['lag_from_peak']}일, −10% 대비 {r['vs_confirm10']:+d})"))
@@ -187,7 +200,8 @@ def report(res: dict) -> str:
                      f"−10% 도달일 대비 중앙 {v['median_vs_confirm10']}일, 오경보 {v['false_alarms']}회({v['false_alarms_per_year']}/년), "
                      f"위험회피 비중 {v['riskoff_share']:.0%} (하락 구간 밖 {v.get('false_riskoff_share', 0):.0%} = "
                      f"반등 지연 {v.get('rebound_lag_share', 0):.0%} + 순수 헛경보 {v.get('pure_false_share', 0):.0%}, "
-                     f"하락 구간 중 {v.get('riskoff_in_episodes', 0):.0%})")
+                     f"하락 구간 중 {v.get('riskoff_in_episodes', 0):.0%}), "
+                     f"이후 63일 −10% 낙폭 확률 위험회피 {v.get('p_dd10_riskoff') or 0:.0%} vs 그 외 {v.get('p_dd10_other') or 0:.0%}")
     lines.append(res.get("note", ""))
     return "\n".join(lines)
 

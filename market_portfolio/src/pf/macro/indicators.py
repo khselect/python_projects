@@ -5,8 +5,13 @@
   시장 층(빠름, 4개):  VIX · 추세·낙폭 · 섹터 폭 · 단기금리 변동, 2거래일 확정
 중립 구간은 config/model.yaml macro.neutral / macro.market.
 급변 규칙: VIX ≥ 30 또는 나스닥100 고점 대비 −20% 이하면 점수와 관계없이 "위험회피(급변)" (확정 기간 없음).
-  해제는 VIX 25 미만 + 나스닥100 고점 대비 −15%보다 회복이 5거래일 연속일 때 (v0.22 히스테리시스 —
-  v0.21은 VIX가 30 아래로 내려온 날 바로 풀려 VIX 28 같은 불안한 구간이 중립으로 보였다, 11-27 운영).
+  해제는 진정 조건이 5거래일 연속일 때 (v0.22 히스테리시스 — v0.21은 VIX가 30 아래로 내려온 날 바로 풀려
+  VIX 28 같은 불안한 구간이 중립으로 보였다, 11-27 운영). 진정 조건은 둘 중 하나 (v0.25):
+    수준: VIX 25 미만이고 나스닥100 고점 대비 −15%보다 회복
+    회복: VIX가 진입 뒤 최고치의 절반 이하이고 나스닥100이 진입 뒤 최저치보다 +20% 이상 (방향 기준)
+  재진입은 새 충격일 때만: VIX ≥ 30이면서 21거래일 최고, 또는 나스닥100 −20% 이하이면서 21거래일 최저.
+  v0.22는 진입·해제가 모두 '수준'이라 2009·2020·2022 바닥 뒤 지수가 20~40% 오르는 동안에도 VIX 30 이상·
+  나스닥100 −20% 이하가 남아 매일 다시 진입했다(실데이터: 바닥 뒤 63거래일의 위험회피 295일 중 290일이 급변).
 
 v0.20까지는 매크로 층 6개만 있어 주가·변동성을 직접 보는 지표가 없었다 → 나스닥 급락·VIX 급등에도
 점수 0이 나올 수 있었다(11-26 운영에서 확인). 시장 층을 더하고 경계를 ±3/6 → ±4/10으로 옮겼다.
@@ -115,6 +120,9 @@ DEFAULT_MARKET = {
     "stress_exit_vix": 25,                 # 해제: VIX가 이 값 미만이고
     "stress_exit_ndx_dd": -0.15,           #       나스닥100이 고점 대비 이보다 회복한 날이
     "stress_exit_days": 5,                 #       이만큼 연속돼야 풀린다 (빨리 들어가고 천천히 나오기)
+    "stress_recover_vix_drop": 0.50,       # 회복 해제(v0.25): VIX가 진입 뒤 최고치보다 이만큼 내려오고
+    "stress_recover_ndx_rebound": 0.20,    #   나스닥100이 진입 뒤 최저치보다 이만큼 오른 날도 진정으로 센다
+    "stress_fresh_days": 21,               # 해제 뒤 재진입: 이 기간 VIX 최고·나스닥100 최저를 새로 쓴 날만
 }
 
 
@@ -156,6 +164,47 @@ def stress_hold(entry: pd.Series, calm: pd.Series, exit_days: int) -> tuple[pd.S
                 on, run = False, 0
         st[i], rn[i] = float(on), float(run if on else 0)
     return pd.Series(st, index=entry.index), pd.Series(rn, index=entry.index)
+
+
+def stress_state(vix: pd.Series, ndx: pd.Series, ndx_dd: pd.Series, mk: dict) -> pd.DataFrame:
+    """급변 상태 (v0.25). 진입은 즉시, 해제는 진정 조건(수준 또는 회복)이 exit_days 거래일 연속.
+
+    처음 진입: VIX ≥ stress_vix 또는 나스닥100 고점 대비 ≤ stress_ndx_dd (수준).
+    켜져 있는 동안 진입 뒤 VIX 최고치·나스닥100 최저치를 따라간다. 새 충격(21거래일 VIX 최고·나스닥100 최저를
+    같이 쓰는 진입 조건)이 오면 진정 연속 일수를 0으로 되돌린다. 꺼진 뒤에는 새 충격일 때만 다시 켜진다 —
+    수준만 남은 날(바닥 뒤 반등 중인데 VIX 30·−20%가 아직 남은 날)은 재진입으로 세지 않는다.
+    반환 열: stress, stress_calm_run, stress_vix_peak, stress_ndx_low (꺼진 날은 NaN)."""
+    v, n, dd = vix.to_numpy(float), ndx.to_numpy(float), ndx_dd.to_numpy(float)
+    w = int(mk["stress_fresh_days"])
+    vmax = vix.rolling(w, min_periods=1).max().to_numpy(float)
+    nmin = ndx.rolling(w, min_periods=1).min().to_numpy(float)
+    drop, reb = float(mk["stress_recover_vix_drop"]), float(mk["stress_recover_ndx_rebound"])
+    exit_days = int(mk["stress_exit_days"])
+    on, ever_off, run, pk, lo = False, False, 0, np.nan, np.nan
+    st, rn, pks, los = (np.full(len(v), np.nan) for _ in range(4))
+    for i in range(len(v)):
+        vi, ni, di = v[i], n[i], dd[i]
+        lv_v = vi >= mk["stress_vix"]
+        lv_d = di <= mk["stress_ndx_dd"]
+        fresh = (lv_v and vi >= vmax[i]) or (lv_d and ni <= nmin[i])
+        if not on:
+            if fresh or ((lv_v or lv_d) and not ever_off):  # 처음 한 번은 수준만으로, 해제 뒤에는 새 충격만
+                on, run, pk, lo = True, 0, vi, ni
+        else:
+            pk = np.nanmax([pk, vi])
+            lo = np.nanmin([lo, ni])
+            if fresh:
+                run = 0
+            else:
+                level_calm = vi < mk["stress_exit_vix"] and di > mk["stress_exit_ndx_dd"]
+                recovered = vi <= (1 - drop) * pk and ni >= (1 + reb) * lo
+                run = run + 1 if (level_calm or recovered) else 0
+                if run >= exit_days:
+                    on, ever_off, run = False, True, 0
+        st[i], rn[i] = float(on), float(run if on else 0)
+        pks[i], los[i] = (pk, lo) if on else (np.nan, np.nan)
+    idx = vix.index
+    return pd.DataFrame({"stress": st, "stress_calm_run": rn, "stress_vix_peak": pks, "stress_ndx_low": los}, index=idx)
 
 
 def _market_layer(df: pd.DataFrame, prices: pd.DataFrame, fred: dict[str, pd.Series], mk: dict) -> None:
@@ -210,14 +259,22 @@ def _market_layer(df: pd.DataFrame, prices: pd.DataFrame, fred: dict[str, pd.Ser
     df["val_rates_y2"], df["val_rates_d1m"] = y2, d21
     df["raw_rates"] = _tri(d21.abs() <= mk["rates_calm"], (d21 >= mk["rates_up"]) | (d21 <= mk["rates_down"]), d21.notna())
 
-    # 급변 — 진입은 즉시, 해제는 진정 조건이 연속돼야 (v0.22 히스테리시스)
+    # 급변 — 진입은 즉시, 해제는 진정(수준 또는 회복)이 연속돼야, 해제 뒤 재진입은 새 충격만 (v0.25)
     stress_vix = vix >= mk["stress_vix"]
     stress_dd = dd["ndx"] <= mk["stress_ndx_dd"]
     entry = stress_vix | stress_dd
     calm = (vix < mk["stress_exit_vix"]) & (dd["ndx"] > mk["stress_exit_ndx_dd"])
     df["stress_vix"], df["stress_dd"] = stress_vix.astype(float), stress_dd.astype(float)
     df["stress_entry"] = entry.astype(float)  # v0.21 방식(즉시 해제) — 검증 비교용
-    df["stress"], df["stress_calm_run"] = stress_hold(entry, calm, int(mk["stress_exit_days"]))
+    df["stress_v22"], _ = stress_hold(entry, calm, int(mk["stress_exit_days"]))  # v0.22 방식(수준 해제) — 검증 비교용
+    ndx = col(NDX)
+    if ndx.notna().any() and vix.notna().any():
+        ss = stress_state(vix.ffill(), ndx.ffill(), dd["ndx"].fillna(0.0), mk)
+    else:
+        ss = pd.DataFrame({"stress": 0.0, "stress_calm_run": 0.0, "stress_vix_peak": np.nan, "stress_ndx_low": np.nan}, index=idx)
+    for c in ss:
+        df[c] = ss[c]
+    df["val_ndx"] = ndx
 
 
 def compute(prices: pd.DataFrame, fred: dict[str, pd.Series], neutral: dict | None = None,

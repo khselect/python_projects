@@ -98,6 +98,11 @@ if stress.get("on"):
         st.error(f"**급변 규칙 유지{since}** — 진입 조건은 풀렸지만 해제 조건을 기다리는 중입니다 "
                  f"(진정 {stress.get('calm_run', 0)}/{stress.get('exit_days', 5)}거래일). {stress.get('exit_rule', '')}.",
                  icon="⚠️")
+    rc = stress.get("recovery")
+    if rc:
+        st.caption(f"회복 해제까지: VIX 진입 뒤 최고 {rc['vix_peak']:.1f} 대비 {pct(rc['vix_from_peak'])} (기준 {pct(rc['vix_need'], True)}) · "
+                   f"나스닥100 진입 뒤 최저 대비 {pct(rc['ndx_from_low'])} (기준 {pct(rc['ndx_need'])})",
+                   help=tip("stress"))
 
 # ── 점수 분해 ────────────────────────────────────────────
 st.markdown(f"**왜 {fmt_score(d['score'])}점인가 — 지표별 기여**", help="막대 하나가 지표 하나의 확정 신호(+1·0·−1)입니다. 마우스를 올리면 지금 값을 보여줍니다.")
@@ -222,10 +227,12 @@ ev = load_eval()
 if ev:
     vs = ev["variants"]
     v6, v10 = vs["v6"], vs["v10"]
-    vi = vs.get("v10i")
+    vi = vs.get("v10h")  # 직전 안 v0.22(수준 해제) — 없으면(배포 직후 옛 JSON) v0.21
+    vi_name = "v0.22" if vi else "v0.21"
+    vi = vi or vs.get("v10i")
     with st.expander(f"검증 — 과거 하락 구간 탐지 ({ev['period'][0][:4]}~{ev['period'][1][:4]}, 설계안 {len(vs)}개 비교)"):
         def cmp(key, fmt):
-            parts = [f"v0.21 {fmt(vi[key])}"] if vi else []
+            parts = [f"{vi_name} {fmt(vi[key])}"] if vi and vi.get(key) is not None else []
             return " · ".join(parts + [f"기존안 {fmt(v6[key])}"])
 
         k = st.columns(4)
@@ -247,14 +254,21 @@ if ev:
                          help="하락 구간(고점 30일 전 ~ 저점) 밖에서 위험회피였던 날의 비율. 오경보 횟수는 진입만 세므로, "
                               "오래 머무는 설계의 비용은 이 값으로 봅니다")
             if "rebound_lag_share" in v10:
-                k2[2].metric("└ 반등 지연", f"{v10['rebound_lag_share']:.0%}", cmp("rebound_lag_share", lambda x: f"{x:.0%}"),
+                k2[2].metric("└ 반등 지연", f"{v10['rebound_lag_share']:.1%}", cmp("rebound_lag_share", lambda x: f"{x:.1%}"),
                              delta_color="off", delta_arrow="off",
                              help="헛 위험회피 중 저점 뒤 63거래일 안 — 하락은 끝났는데 아직 위험회피로 남아 반등 초기를 늦게 인정한 날")
-                k2[3].metric("└ 순수 헛경보", f"{v10['pure_false_share']:.0%}", cmp("pure_false_share", lambda x: f"{x:.0%}"),
+                k2[3].metric("└ 순수 헛경보", f"{v10['pure_false_share']:.1%}", cmp("pure_false_share", lambda x: f"{x:.1%}"),
                              delta_color="off", delta_arrow="off",
                              help="헛 위험회피 중 나머지 — 하락 구간과도 반등기와도 무관하게 위험회피였던 날")
             k2[1].metric("하락 구간 중 위험회피", f"{v10['riskoff_in_episodes']:.0%}", cmp("riskoff_in_episodes", lambda x: f"{x:.0%}"),
                          delta_color="off", delta_arrow="off", help="하락 구간(고점 30일 전 ~ 저점) 날 중 위험회피였던 비율 — 높을수록 하락을 오래 잡고 있음")
+        if v10.get("p_dd10_riskoff") is not None:
+            k3 = st.columns(4)
+            k3[0].metric("−10% 낙폭 확률 · 위험회피", f"{v10['p_dd10_riskoff']:.0%}", cmp("p_dd10_riskoff", lambda x: f"{x:.0%}"),
+                         delta_color="off", delta_arrow="off",
+                         help="위험회피였던 날부터 63거래일 안에 S&P 500이 −10% 이상 빠진 비율 — 그 외 날보다 높을수록 위험을 잘 가른다는 뜻")
+            k3[1].metric("· 그 외", f"{v10['p_dd10_other']:.0%}", cmp("p_dd10_other", lambda x: f"{x:.0%}"),
+                         delta_color="off", delta_arrow="off", help="위험회피가 아니었던 날의 같은 비율 (기준선)")
 
         def cell(r):
             if r["detected"] is None:
@@ -267,13 +281,14 @@ if ev:
         for i, e in enumerate(ev["episodes"]):
             row = {"고점": e["peak"], "저점": e["trough"], "낙폭": f"{e['depth'] * 100:.1f}%", "기존안(6개)": cell(v6["per_episode"][i])}
             if vi:
-                row["v0.21(즉시 해제)"] = cell(vi["per_episode"][i])
-            row["현재안(히스테리시스)"] = cell(v10["per_episode"][i])
+                row[f"{vi_name}"] = cell(vi["per_episode"][i])
+            row["현재안"] = cell(v10["per_episode"][i])
             rows.append(row)
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
         st.caption(f"하락 구간 = S&P 500이 52주 고점 대비 {ev['rules']['episode_dd'] * 100:.0f}% 이상 빠진 구간. "
-                   "기존안은 매크로 6개·경계 ±3, v0.21은 10개·경계 ±4 + 급변 규칙(조건이 풀린 날 바로 해제), "
-                   "현재안은 급변 해제에 히스테리시스(VIX 25 미만·나스닥100 −15%보다 회복이 5거래일 연속). "
+                   "기존안은 매크로 6개·경계 ±3, v0.22는 10개·경계 ±4 + 급변 규칙(해제: VIX 25 미만·나스닥100 −15%보다 회복이 "
+                   "5거래일 연속), 현재안(v0.25)은 여기에 회복 해제(VIX 진입 뒤 최고의 절반 이하·나스닥100 진입 뒤 최저 +20%)와 "
+                   "새 충격만 재진입을 더한 것. "
                    f"{ev.get('note', '')}. 과거 구간에 맞춰 경계를 고르면 과적합이 될 수 있어, 경계를 바꿀 때는 근거를 PLAN에 기록합니다.")
 
 # ── 지수 비교 (Nasdaq-100 · S&P 100) ─────────────────────

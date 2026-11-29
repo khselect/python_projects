@@ -44,6 +44,15 @@ def _values(row: pd.Series, key: str) -> dict:
     return vals
 
 
+def _recovery(row: pd.Series, mc: dict) -> dict | None:
+    """급변 중 회복 해제 조건까지의 진행도: VIX의 진입 뒤 최고 대비, 나스닥100의 진입 뒤 최저 대비."""
+    pk, lo, v, n = (row.get(k) for k in ("stress_vix_peak", "stress_ndx_low", "val_vix_level", "val_ndx"))
+    if any(x is None or pd.isna(x) for x in (pk, lo, v, n)) or not pk or not lo:
+        return None
+    return {"vix_peak": _f(pk), "vix_from_peak": _f(v / pk - 1), "vix_need": -float(mc["stress_recover_vix_drop"]),
+            "ndx_from_low": _f(n / lo - 1), "ndx_need": float(mc["stress_recover_ndx_rebound"])}
+
+
 def _stress(row: pd.Series) -> bool:
     return bool(row.get("stress", 0) == 1)
 
@@ -120,9 +129,12 @@ def build(df: pd.DataFrame, source_name: str, hi: int = 4, lo: int = -4, prices:
         "ndx_dd": bool(last.get("stress_dd", 0) == 1),
         "calm_run": int(last.get("stress_calm_run", 0) or 0),
         "rule": f"진입: VIX ≥ {mc['stress_vix']} 또는 나스닥100 고점 대비 {mc['stress_ndx_dd'] * 100:.0f}% 이하 (즉시)",
-        "exit_rule": f"해제: VIX < {mc['stress_exit_vix']} 이고 나스닥100 고점 대비 {mc['stress_exit_ndx_dd'] * 100:.0f}%보다 회복이 "
-                     f"{mc['stress_exit_days']}거래일 연속",
+        "exit_rule": f"해제: 진정이 {mc['stress_exit_days']}거래일 연속 — 진정은 ① VIX < {mc['stress_exit_vix']} 이고 나스닥100 "
+                     f"고점 대비 {mc['stress_exit_ndx_dd'] * 100:.0f}%보다 회복, 또는 ② VIX가 진입 뒤 최고치보다 "
+                     f"{mc['stress_recover_vix_drop'] * 100:.0f}% 이상 내려오고 나스닥100이 진입 뒤 최저치보다 "
+                     f"+{mc['stress_recover_ndx_rebound'] * 100:.0f}% 이상 (새 충격이 오면 처음부터)",
         "exit_days": int(mc["stress_exit_days"]),
+        "recovery": _recovery(last, mc) if st_on else None,
     }
     n_layer = {k: sum(1 for i in INDICATORS if i.layer == k) for k in LAYER_NAME}
     return {
