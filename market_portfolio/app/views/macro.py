@@ -165,6 +165,55 @@ else:  # 장기 이력이 아직 없으면(배포 직후 배치 전) 2년만
                        stress=h.get("stress"), rng=rng),
         width="stretch", config={"displayModeBar": False},
     )
+# ── 자산군 가이드 (F17) ──────────────────────────────────
+ag = d.get("assets")
+if ag and ag.get("stats", {}).get(ag["current"]):
+    cur, hz, S = ag["current"], ag["horizon"], ag["stats"]
+    names = {a["ticker"]: a for a in ag["assets"]}
+    BADGE = {"과거 강세 우위": "blue", "과거 약세 우위": "red"}
+    st.markdown(f"**자산군 가이드 — 과거 '{cur}' 국면이었던 날 이후 {hz}거래일 수익률**", help=tip("asset_guide"))
+    cs = [c for _ in range(0, len(ag["cards"]), 2) for c in st.columns(2)]  # 2×2 — 숫자 두 개가 잘리지 않게
+    for col, t in zip(cs, ag["cards"]):
+        s, base, a = S[cur][t], S["전체 기간"][t], names[t]
+        with col.container(border=True):
+            st.markdown(f"**{a['class']}** · {a['name']}")
+            st.badge(s["badge"] + (" · 참고용" if s["reference"] else ""),
+                     color="gray" if s["reference"] else BADGE.get(s["badge"], "gray"))
+            if s["median"] is None:
+                st.caption("이 국면의 과거 표본 없음")
+                continue
+            m1, m2 = st.columns(2)
+            m1.metric("중앙값", pct(s["median"]), help="같은 국면 날짜들의 이후 수익률 중앙값")
+            m2.metric("하위 10%", pct(s["q10"]), help="10번 중 1번은 이보다 나빴던 값 (손실 쪽)")
+            ci = f" · 90% 신뢰구간 {pct(s['ci'][0])}~{pct(s['ci'][1])}" if s["ci"] else ""
+            st.caption(f"상승 확률 {s['p_up']:.0%} · 상위 10% {pct(s['q90'])}{ci}  \n"
+                       f"전체 기간 대비 **{s['vs_all'] or '—'}** (중앙값 {pct(base['median'])} · 상승 {base['p_up']:.0%}) · "
+                       f"표본 {s['n_days']:,}일 · {s['n_episodes']}구간")
+    with st.expander("국면별 비교 표 (6개 자산 · 4개 국면 · 전체 기간)"):
+        sel = st.segmented_control("국면", ag["regimes"], default=cur, key="asset_regime") or cur
+        rows = []
+        for a in ag["assets"]:
+            s = S[sel][a["ticker"]]
+            rows.append({
+                "자산군": a["class"], "ETF": a["name"],
+                "중앙값": pct(s["median"]), "상승 확률": "—" if s["p_up"] is None else f"{s['p_up']:.0%}",
+                "하위 10%": pct(s["q10"]), "상위 10%": pct(s["q90"]),
+                "중앙값 90% 신뢰구간": f"{pct(s['ci'][0])} ~ {pct(s['ci'][1])}" if s["ci"] else "—",
+                "표본": f"{s['n_days']:,}일 · {s['n_episodes']}구간",
+                "읽기": s["badge"] + (" · 참고용" if s["reference"] else ""),
+                "전체 기간 대비": s["vs_all"] or "—",
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption(
+        f"기간 {ag['since']}~{ag['until']} (이후 {hz}거래일 수익률이 있는 마지막 날까지) · 일간 · 배당 포함 수정 종가. "
+        f"국면 라벨은 화면과 같은 계산(그날까지의 정보만). 같은 국면 날짜들의 수익률은 기간이 겹치므로, "
+        f"연속된 같은 국면을 1구간으로 세고 신뢰구간도 구간 단위 부트스트랩({ag['n_boot']:,}회)으로 냅니다 — "
+        f"구간 {ag['min_episodes']}개 미만은 참고용. 배지: 중앙값 > 0 이고 상승 확률 ≥ 55% → 과거 강세 우위, "
+        "중앙값 < 0 이고 ≤ 45% → 과거 약세 우위. '전체 기간 대비'는 신뢰구간이 전체 기간 중앙값을 벗어날 때만 높음·낮음. "
+        "국면 경계는 같은 기간의 검증을 보고 정한 것이라 표본 안 결과입니다. 과거 통계 기반 참고 정보입니다.")
+else:
+    st.caption("자산군 가이드(F17)는 다음 매크로 배치 뒤 표시됩니다.")
+
 # 지수 비교 배경용: 급변 주는 위험회피로
 eff = [th["riskoff"] if st_ else sc for sc, st_ in zip(h["score"], h.get("stress") or [False] * len(h["score"]))]
 
@@ -245,6 +294,5 @@ if mk:
 else:
     st.caption("지수 비교(Nasdaq-100·S&P 100)는 다음 매일 배치 뒤 표시됩니다.")
 
-st.info("자산군 가이드(같은 국면이었던 과거의 주식·채권·원자재·달러 성과)는 v1에서 추가됩니다.", icon="🛠️")
 src = "합성 데이터(오프라인)" if d["source"].startswith("synthetic") else "FRED · Yahoo(개인 분석용)"
 st.caption(f"출처: {src}. {d['notice']['fred']} [FRED API 약관]({d['notice']['terms_url']})")

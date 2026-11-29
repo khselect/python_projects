@@ -97,6 +97,24 @@ def _indicator_fact(ind: dict) -> str:
     return f"{name}: {s}{detail}{since}"
 
 
+def _asset_facts(ag: dict | None) -> list[str]:
+    """F17 자산군 가이드 — 현재 국면 카드 4개만 (근거가 길면 느려짐)."""
+    if not ag or not (ag.get("stats") or {}).get(ag.get("current")):
+        return []
+    cur, hz = ag["current"], ag["horizon"]
+    names = {a["ticker"]: a["class"] for a in ag["assets"]}
+    out = [f"자산군 가이드: {ag['since']}~{ag['until']} 중 '{cur}' 국면이었던 날 이후 {hz}거래일 수익률 (과거 통계)"]
+    for t in ag["cards"]:
+        s, b = ag["stats"][cur][t], ag["stats"]["전체 기간"][t]
+        if s["median"] is None:
+            continue
+        ref = ", 참고용" if s["reference"] else ""
+        out.append(f"{names[t]}({t}): 중앙값 {pct(s['median'])}, 상승 확률 {round(s['p_up'] * 100):d}%, 하위 10% {pct(s['q10'])}, "
+                   f"표본 {s['n_days']}일·{s['n_episodes']}구간{ref}, '{s['badge']}' — 전체 기간 중앙값 {pct(b['median'])} 대비 "
+                   f"{s['vs_all'] or '비교 불가'}")
+    return out
+
+
 def macro_digest(macro: dict) -> Digest:
     inds = macro["indicators"]
     cnt = {lab: sum(1 for i in inds if SIGNAL.get(i["signal"]) == lab) for lab in ("우호", "중립", "비우호")}
@@ -125,6 +143,7 @@ def macro_digest(macro: dict) -> Digest:
         c = (macro.get("compare") or {}).get(m)
         if c:
             facts.append(f"{m}개월 전({c['date']}) 국면 점수 {fmt_score(c['score'])}, '{c['regime']}'")
+    facts += _asset_facts(macro.get("assets"))
     mk = macro.get("markets")
     if mk and mk.get("change"):
         chg = ", ".join(f"{mk['names'][k]} {pct(v)}" for k, v in mk["change"].items())

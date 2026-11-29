@@ -98,6 +98,10 @@ def test_publish_macro_offline(tmp_path, monkeypatch, macro_df):
     m = d["markets"]
     assert set(m["series"]) == {"QQQ", "OEF"} and m["series"]["QQQ"][0] == 100.0 and m["ratio"][0] == 100.0
     assert len(m["dates"]) == len(m["ratio"]) and abs(len(m["dates"]) - len(d["history"]["dates"])) <= 2
+    ag = d["assets"]  # F17 자산군 가이드
+    assert ag["current"] == d["regime"] and ag["cards"] == ["SPY", "IEF", "DBC", "UUP"]
+    assert set(ag["stats"]) == {"확장", "중립·전환", "위험회피", "위험회피(급변)", "전체 기간"}
+    assert ag["stats"]["전체 기간"]["SPY"]["n_days"] > 4000
 
 
 def test_neutral_bands_per_indicator():

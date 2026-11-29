@@ -12,6 +12,7 @@ from pf.config import load_model
 from pf.data import store
 from pf.data.fred import INTERNAL_ONLY, NOTICE, SERIES, TERMS_URL, get_fred
 from pf.data.sources import Source, get_source
+from pf.macro.assets import TICKERS as ASSET_TICKERS, asset_guide
 from pf.macro.indicators import SPX, DEFAULT_MARKET, INDICATORS, LAYER_NAME, MARKET_TICKERS as MKT_LAYER_TICKERS, compute, last_switch, regime_of
 from pf.publish.ticker import PUBLISH_DIR, _write_json
 
@@ -151,8 +152,16 @@ def build(df: pd.DataFrame, source_name: str, hi: int = 4, lo: int = -4, prices:
             "stress": [bool(v == 1) for v in wk.get("stress", pd.Series(0, index=wk.index))],
         },
         "markets": markets(prices, wk.index[0] - pd.Timedelta(days=6)) if prices is not None and len(wk) else None,
+        "assets": _assets(df, prices, hi, lo),
         "notice": {"fred": NOTICE, "terms_url": TERMS_URL, "internal_only": sorted(INTERNAL_ONLY)},
     }
+
+
+def _assets(df: pd.DataFrame, prices: pd.DataFrame | None, hi: int, lo: int) -> dict | None:
+    try:  # 자산군 가이드(F17) 실패가 국면 게시를 막지 않게
+        return asset_guide(df, prices, hi, lo)
+    except Exception:
+        return None
 
 
 def history_path() -> Path:
@@ -208,7 +217,7 @@ def long_run(df: pd.DataFrame, hi: int, lo: int, years: int = HISTORY_YEARS) -> 
 def frame(source: Source, fred, cfg: dict, start: str = "2012-01-01",
           prices: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     """원천 수집 → 지표 계산. (지표 DataFrame, 시세). 검증(pf.macro.evaluate)도 같은 경로를 쓴다."""
-    need = MACRO_TICKERS + MARKET_TICKERS + list(MKT_LAYER_TICKERS)
+    need = list(dict.fromkeys(MACRO_TICKERS + MARKET_TICKERS + list(MKT_LAYER_TICKERS) + ASSET_TICKERS))
     if prices is None or not set(need) <= set(prices.columns):
         prices = source.prices(need, start=start)
     series = fred.frame(list(SERIES), start=start)
