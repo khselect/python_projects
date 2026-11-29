@@ -88,6 +88,8 @@ COLS = {
     "60일": st.column_config.LineChartColumn("60일", width="small"),
 }
 
+COMMODITY_ROW_H = 67  # 원자재 행 높이 — 표 높이 ≈ 오른쪽 국채 곡선 + 금리 표 높이 (빈 칸 없이)
+
 # ── 주요 지수 ────────────────────────────────────────────
 st.subheader(panels["indices"]["title"])
 idx = panels["indices"]["items"]
@@ -103,11 +105,16 @@ for row in (idx[:4], idx[4:]):
                       + (" · VIX는 오르면 불안이 커진다는 뜻이라 색을 반대로 표시" if i["id"] == "VIX" else ""))
 
 # ── 원자재 · 미 국채 ─────────────────────────────────────
-left, right = st.columns(2, gap="large")
+# 원자재는 넓게(52주 위치·60일 추이까지 보이게), 국채는 오른쪽에 곡선 → 표로 위아래. 원자재 행을 높여 두 열 높이를 맞춘다
+left, right = st.columns([3.3, 2], gap="large")
 with left:
     st.subheader(panels["commodities"]["title"])
     t = price_table(panels["commodities"]["items"])
-    st.dataframe(_styled(t, ["1D", "1M", "YTD"]), hide_index=True, width="stretch", column_config=COLS)
+    st.dataframe(_styled(t, ["1D", "1M", "YTD"]), hide_index=True, width="stretch", row_height=COMMODITY_ROW_H,
+                 height=38 + COMMODITY_ROW_H * len(t), column_config={
+                     "항목": st.column_config.TextColumn("항목", width=72),
+                     **{c: st.column_config.TextColumn(c, width=w) for c, w in (("가격", 50), ("1D", 52), ("1M", 54), ("YTD", 58))},
+                     "52주 위치": {**COLS["52주 위치"], "width": 70}, "60일": {**COLS["60일"], "width": 60}})
 with right:
     tr = panels["treasuries"]
     st.subheader(tr["title"])
@@ -115,11 +122,12 @@ with right:
     if sp:
         st.caption(f"{sp['label']} {sp['bp']:+.0f}bp (1개월 {sp['bp_1m']:+.0f}bp)" + (" · ⚠️ 역전" if sp["inverted"] else ""),
                    help=tip("curve"))
-    st.plotly_chart(yield_curve(tr["curve"]), width="stretch", config={"displayModeBar": False})
+    st.plotly_chart(yield_curve(tr["curve"], height=175), width="stretch", config={"displayModeBar": False})
     rows = [{"만기": i["name"], "금리": "—" if i.get("missing") else f"{i['last']:.2f}%",
-             **{f"{k} bp": ("—" if i.get("missing") or i["bp"][k] is None else f"{i['bp'][k]:+.0f}") for k in ("1D", "1W", "1M", "YTD")}}
+             **{k: ("—" if i.get("missing") or i["bp"][k] is None else f"{i['bp'][k]:+.0f}") for k in ("1D", "1M", "YTD")}}
             for i in tr["items"]]
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+                 column_config={k: st.column_config.TextColumn(k, help=f"{k} 변화 (bp)") for k in ("1D", "1M", "YTD")})
 
 # ── 섹터 ─────────────────────────────────────────────────
 st.subheader(panels["sectors"]["title"])
