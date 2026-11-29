@@ -223,7 +223,7 @@
 
 ### 종합 인사이트 — 오른쪽 고정 패널
 
-<img src="screenshots/05-panel.png" alt="종합 인사이트" width="240">
+<table><tr><td valign="top" width="33%"><b>세 층 판정</b><br><img src="screenshots/05-panel-verdict.png" alt="세 층 판정" width="240"></td><td valign="top" width="33%"><b>AI 해설</b><br><img src="screenshots/05-panel-ai.png" alt="AI 해설" width="240"></td><td valign="top" width="33%"><b>질문하기</b><br><img src="screenshots/05-panel-qa.png" alt="질문하기" width="240"></td></tr></table>
 
 **무엇을 하나**: 지금 보고 있는 것을 **매크로 → 그룹 → 종목** 세 층으로 겹쳐 같은 방향인지 보여줍니다. 규칙으로 계산하며 AI를 쓰지 않습니다.
 

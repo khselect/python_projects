@@ -93,7 +93,7 @@
 | 비교 조회 | ![비교](docs/screenshots/04-ticker-compare.png) 다른 종목과 핵심 수치를 한 표로 |
 
 ### 종합 인사이트 (오른쪽 고정 패널)
-<img src="docs/screenshots/05-panel.png" alt="종합 인사이트 패널" width="260" align="right">
+<table><tr><td valign="top" width="33%"><b>세 층 판정</b><br><img src="docs/screenshots/05-panel-verdict.png" alt="세 층 판정" width="240"></td><td valign="top" width="33%"><b>AI 해설</b><br><img src="docs/screenshots/05-panel-ai.png" alt="AI 해설" width="240"></td><td valign="top" width="33%"><b>질문하기</b><br><img src="docs/screenshots/05-panel-qa.png" alt="질문하기" width="240"></td></tr></table>
 
 - **보는 중**: V에서는 선택한 종목과 그 산업 그룹, 다른 화면에서는 사이드바 관심 그룹(+ 마지막으로 본 종목이 그 그룹이면 함께)
 - **배지**: 일치(파랑 우호 / 빨강 비우호) · 충돌(주황) · 부분 일치 · 중립

@@ -55,6 +55,10 @@ nav.toc a:hover, nav.toc a:focus-visible { background: var(--surface); color: va
 .shot figure { margin: 0; }
 .shot img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; display: block; background: #fff; }
 .shot figcaption { margin-top: 10px; }
+.shot .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.shot .trio img { max-width: 360px; margin: 0 auto; }
+.shot .trio-t { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 0 0 6px; text-align: center; }
+@media (max-width: 720px) { .shot .trio { grid-template-columns: 1fr; } }
 .shot ul { margin: 6px 0 0; padding-left: 20px; color: var(--ink-2); font-size: 14px; }
 .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .kpi { background: var(--surface); border-radius: 8px; padding: 10px; }
@@ -283,7 +287,7 @@ const SHOTS = [
     pts: ['최근 24건: 다음 날 수익률·초과수익·5·21일 누적·EPS 서프라이즈', '분포의 범위와 실제 결과를 대조해 보기'] },
   { tab: 'V. 비교', img: '{{IMG_04-ticker-compare}}', q: '다른 종목과 비교하면',
     pts: ['두 종목의 핵심 수치를 한 표로'] },
-  { tab: '종합 인사이트', img: '{{IMG_05-panel}}', q: '세 층을 겹치면',
+  { tab: '종합 인사이트', imgs: [['세 층 판정', '{{IMG_05-panel-verdict}}'], ['AI 해설', '{{IMG_05-panel-ai}}'], ['질문하기', '{{IMG_05-panel-qa}}']], q: '세 층을 겹치면',
     pts: ['모든 화면 오른쪽에 고정. 매크로 → 그룹 → 종목 세 층 판정(규칙 기반) — 상위 층 우선, 평균 안 냄', 'AI 해설: 매일 배치에서 맥미니 로컬 gemma3가 사이트 수치만 근거로 미리 쓴 3~5문장. 근거에 없는 숫자·날짜·권유 표현이 있으면 코드가 버리고 "근거 요약"을 대신 표시', '"근거 보기"를 펼치면 AI가 본 문장 그대로', '맨 아래 질문하기: 지금 화면에 대해 물으면 qwen3:8b(기본, 모델 선택 가능)가 그 화면 수치·용어만 근거로 답함. 투자 판단 질문은 AI 없이 안내, 숫자 검증 실패 시 근거 일부로 대신'] },
 ];
 (function () {
@@ -291,7 +295,10 @@ const SHOTS = [
   const show = (i) => {
     [...tabs.children].forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
     const s = SHOTS[i];
-    panel.innerHTML = `<figure><img src="${s.img}" alt="${s.tab} 화면" loading="lazy"><figcaption><h3>${s.tab} — ${s.q}</h3><ul>${s.pts.map(p => `<li>${p}</li>`).join('')}</ul></figcaption></figure>`;
+    const pic = s.imgs
+      ? `<div class="trio">${s.imgs.map(([t, src]) => `<div><div class="trio-t">${t}</div><img src="${src}" alt="${s.tab} — ${t}" loading="lazy"></div>`).join('')}</div>`
+      : `<img src="${s.img}" alt="${s.tab} 화면" loading="lazy">`;
+    panel.innerHTML = `<figure>${pic}<figcaption><h3>${s.tab} — ${s.q}</h3><ul>${s.pts.map(p => `<li>${p}</li>`).join('')}</ul></figcaption></figure>`;
   };
   SHOTS.forEach((s, i) => { const b = document.createElement('button'); b.setAttribute('role', 'tab'); b.textContent = s.tab; b.onclick = () => show(i); tabs.appendChild(b); });
   show(0);

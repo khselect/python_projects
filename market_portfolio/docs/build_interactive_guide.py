@@ -24,7 +24,7 @@ def data_uri(png: Path) -> str:
     if im.width > WIDTH:
         im = im.resize((WIDTH, round(im.height * WIDTH / im.width)), Image.LANCZOS)
     buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=74, optimize=True, progressive=True)
+    im.save(buf, "JPEG", quality=90 if im.width <= 800 else 74, optimize=True, progressive=True)  # 좁은 패널 조각은 글자 위주
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
