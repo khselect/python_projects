@@ -1,4 +1,4 @@
-"""모든 화면이 공유하는 사이드바·고지 문구·도움말."""
+"""모든 화면이 공유하는 상단 관심 그룹·상태 줄·고지 문구·도움말."""
 
 from __future__ import annotations
 
@@ -60,25 +60,16 @@ def tip(key: str) -> str | None:
     return item["tip"] if item else None
 
 
-def sidebar() -> None:
+def topbar() -> None:
+    """화면 위 탭 바로 아래: 관심 그룹(한 줄 칩) + 데이터 상태 한 줄 (12-03: 왼쪽 사이드바 → 상단)."""
     cov = coverage()
-    with st.sidebar:
-        st.subheader("관심 그룹")
-        options = [g.id for g in cov.groups]
-        if st.session_state.get("group") not in options:
-            st.session_state["group"] = cov.defaults.get("groups", options[:1])[0]
-        st.radio(
-            "그룹",
-            options,
-            format_func=lambda gid: cov.group(gid).name,
-            key="group",
-            label_visibility="collapsed",
-        )
-        st.divider()
-        st.caption(f"데이터: {'합성(오프라인)' if offline() else '실데이터'}")
-        st.caption(f"기준일: {latest_asof()}")
-        st.caption(batch_status())
-        st.caption("LLM 호출: 화면 0회 · 질문할 때만")
+    options = [g.id for g in cov.groups]
+    if st.session_state.get("group") not in options:
+        st.session_state["group"] = cov.defaults.get("groups", options[:1])[0]
+    st.pills("관심 그룹", options, format_func=lambda gid: cov.group(gid).name, key="group",
+             required=True, width="stretch")
+    st.caption(f"데이터: {'합성(오프라인)' if offline() else '실데이터'} · 기준일 {latest_asof()} · "
+               f"{batch_status()} · LLM 호출: 화면 0회 · 질문할 때만")
 
 
 def footer() -> None:

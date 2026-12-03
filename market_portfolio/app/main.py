@@ -1,6 +1,6 @@
 """market.sielain.com 진입점. 화면 순서는 탑다운: I. 시장 개요 → II. 매크로 → III. 캘린더 → IV. 그룹 → V. 종목.
 
-세로 3분할: 왼쪽 사이드바(메뉴·관심 그룹) | 가운데 화면 | 오른쪽 종합 인사이트 패널(항상 표시, 스크롤 고정).
+위: 메뉴 탭(I~V) + 관심 그룹 칩. 아래: 가운데 화면 | 오른쪽 종합 인사이트 패널(4:1, 항상 표시, 스크롤 고정).
 패널은 화면보다 먼저 그린다(화면의 st.stop()에 영향받지 않게). 위젯 선택값은 다시 실행되기 전에
 session_state에 들어가므로, 화면에서 고른 종목·그룹이 패널에 그대로 반영된다.
 """
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from common import footer, sidebar
+from common import footer, topbar
 from panel import render as render_panel
 
 st.set_page_config(page_title="Portfolio · 실적 반응", page_icon="📈", layout="wide")
@@ -22,21 +22,20 @@ pages = [
     st.Page("views/ticker.py", title="V. 종목 상세", url_path="ticker"),
 ]
 
-# 3분할 폭: 사이드바 300→220px, 본문 좌우 여백 5→4rem으로 줄인 만큼 오른쪽 패널을 넓힌다
-# (1500px 화면 기준 가운데 ≈ 750px 유지, 패널 ≈ 230 → 340px, 약 1.5배)
+# 화면 구성 (12-03): 메뉴는 위 탭, 관심 그룹은 탭 바로 아래 칩 — 왼쪽 사이드바를 없애고
+# 그 폭을 가운데 화면과 오른쪽 종합 인사이트 패널에 4:1로 나눈다.
 LAYOUT_CSS = """
 <style>
-section[data-testid="stSidebar"] { width: 220px !important; min-width: 220px !important; }
 @media (min-width: 900px) {
-  div[data-testid="stMainBlockContainer"] { padding-left: 4rem; padding-right: 4rem; }
+  div[data-testid="stMainBlockContainer"] { padding-left: 3rem; padding-right: 3rem; padding-top: 4.5rem; }
 }
 </style>
 """
 
-nav = st.navigation(pages)
+nav = st.navigation(pages, position="top")
 st.html(LAYOUT_CSS)
-sidebar()
-center, right = st.columns([2.05, 1], gap="large")
+topbar()
+center, right = st.columns([4, 1], gap="large")
 with right:  # 패널을 먼저 그린다 — 화면이 자료 없음으로 st.stop()해도 패널은 남도록
     render_panel(nav.url_path)
 with center:

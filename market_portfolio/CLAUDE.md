@@ -14,7 +14,7 @@
 ## 구조
 - `src/pf/` 패키지 (PYTHONPATH=src). 설정은 `pf.settings`, YAML 로드·검증은 `pf.config`.
 - `app/main.py` Streamlit 진입점(`st.navigation`), 화면은 `app/views/`(I~V, 기본 화면 I — 기본 화면의 url_path는 항상 ""), 공통은 `app/common.py`.
-- 세로 3분할: 오른쪽 종합 인사이트 패널 `app/panel.py`(항상 표시, sticky). 규칙은 `pf.synth.rules`(F19). 패널은 화면보다 먼저 렌더.
+- 화면 구성(12-03): 위 메뉴 탭(`st.navigation(position="top")`) + 관심 그룹 칩(`common.topbar`, session key `group`), 아래 가운데 화면 : 오른쪽 종합 인사이트 패널 = 4:1(사이드바 없음). 패널 `app/panel.py`(항상 표시, sticky). 규칙은 `pf.synth.rules`(F19). 패널은 화면보다 먼저 렌더.
 - `config/coverage.yaml` 50종목(10그룹×5) + 테마. 테마 종목은 반드시 50종목 안.
 - `config/glossary.yaml` ⓘ 가이드 단일 출처. `config/model.yaml` 시뮬·보정 관문·국면 경계(macro.market). `config/overview.yaml` I 시장 개요 패널 구성.
 - `data/` 는 커밋 안 함 (Parquet·SQLite·게시 JSON).
