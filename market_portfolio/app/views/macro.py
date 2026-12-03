@@ -324,6 +324,43 @@ if ev:
                    "새 충격만 재진입을 더한 것. "
                    f"{ev.get('note', '')}. 과거 구간에 맞춰 경계를 고르면 과적합이 될 수 있어, 경계를 바꿀 때는 근거를 PLAN에 기록합니다.")
 
+        # ── 참고: 회사채 금리와 주가 하락 (서술 통계, v0.27) ──
+        bc = ev.get("bond_check")
+        if bc:
+            with st.container(border=True):
+                st.markdown("**참고 — 우량 회사채 금리가 오르면 주가가 크게 빠지나?** (서술 통계 · 신호 아님)",
+                            help=tip("bond_check"))
+                nw, b = bc["now"], bc["base"]
+                c = st.columns(3)
+                c[0].metric("AAA 회사채 금리", f"{nw['aaa']:.2f}%", help=f"Moody's AAA (FRED {bc['series']}) · {nw['date']}")
+                c[1].metric("1년 저점 대비", f"{nw['rise']:+.2f}%p",
+                            help="금리가 1%p 오르면 듀레이션 8 정도의 우량 회사채 가격은 약 8% 내립니다")
+                c[2].metric("고점 근처 날 중 위치", f"상위 {max(1, round((1 - nw['pct']) * 100))}%",
+                            help=f"S&P 500이 고점 −3% 이내였던 {b['n_days']:,}일의 같은 값 분포에서 (중앙 {b['median']:+.2f}%p · 90% {b['p90']:+.2f}%p)")
+                st.caption(f"S&P 500 52주 고점 대비 −10% 이상 하락 {bc['n_episodes']}번({bc['period'][0][:4]}~) — 고점일의 금리 상승 중앙 "
+                           f"**{bc['pre_median']:+.2f}%p**, 평소 고점 근처 날 중앙 {b['median']:+.2f}%p (하락 직전 값의 평균 백분위 {bc['pre_pct_mean']:.2f}, 우연이면 0.50)")
+                rows = [{"상승 기준": f"+{x['thr']:.2f}%p 이상", "켜진 날 비율": f"{x['share_days']:.0%}",
+                         "그 뒤 126거래일 안 −10% 하락": "—" if x["precision"] is None else f"{x['precision']:.0%}",
+                         "하락 중 고점 전 63일 안 켜짐": f"{x['caught']}/{bc['n_episodes']}"} for x in bc["signals"]]
+                rows.insert(0, {"상승 기준": "기준선 (조건 없음)", "켜진 날 비율": "—",
+                                "그 뒤 126거래일 안 −10% 하락": f"{b['fall_rate']:.0%}", "하락 중 고점 전 63일 안 켜짐": "—"})
+                st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+                st.caption("하락 구간별 직전 회사채 금리 (최근 순)")
+                er = pd.DataFrame([{"고점": e["peak"], "저점": e["trough"], "낙폭": f"{e['depth']:.0%}", "AAA 금리": f"{e['aaa']:.2f}%",
+                                    "1년 저점 대비(고점일)": f"{e['rise']:+.2f}%p", "고점 전 63일 최대": f"{e['rise_pre_max']:+.2f}%p",
+                                    "고점 근처 날 중 백분위": f"{e['pct']:.2f}"} for e in reversed(bc["episodes"])])
+                st.dataframe(er, hide_index=True, width="stretch", height=240)
+                eps_s = sorted(bc["episodes"], key=lambda e: e["rise"])
+                big = " · ".join(f"{e['peak'][:7]}({e['rise']:+.2f})" for e in eps_s[-2:][::-1])
+                small = " · ".join(f"{e['peak'][:7]}({e['rise']:+.2f})" for e in eps_s[:2])
+                precs = [x["precision"] for x in bc["signals"] if x["precision"] is not None]
+                gap = max((abs(x - b["fall_rate"]) for x in precs), default=None)
+                verdict = ("상승 기준에 닿은 날이 없어 기준선과 비교할 수 없습니다" if gap is None else
+                           "그 수준이 된 뒤 하락 비율이 기준선과 거의 같습니다(차이 5%p 이내)" if gap <= 0.05 else
+                           "그 수준이 된 뒤 하락 비율이 기준선과 다르지만 하락 구간 수가 적어 신호로 쓰지 않습니다")
+                st.caption(f"읽는 법: 직전 상승이 컸던 하락 {big}, 작았던 하락 {small}. {verdict}. "
+                           "국면 점수·확률 모형에는 넣지 않고 과거 맥락으로만 보여줍니다. Moody's AAA 금리는 비공개 운영 단계 전용 데이터입니다.")
+
 # ── 지수 비교 (Nasdaq-100 · S&P 100) ─────────────────────
 mk = d.get("markets")
 if mk:

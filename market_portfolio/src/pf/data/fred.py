@@ -106,6 +106,8 @@ class SyntheticFred:
         slope = out["T10Y2Y"].rolling(5, min_periods=1).mean()
         for sid, frac in (("DGS1", -0.15), ("DGS2", 0.0), ("DGS5", 0.45), ("DGS10", 1.0), ("DGS30", 1.25)):
             out[sid] = (y2 + frac * slope).clip(lower=0.05).round(2)
+        # Moody's AAA 회사채 금리 (회사채 카드용): 천천히 움직이는 수준 + 순환
+        out["DAAA"] = pd.Series(np.clip(5.0 + 1.2 * np.sin(t / (n / 7)) + np.cumsum(rng.normal(0, 0.03, n)), 2.0, 9.0), index=days)
         return {i: out[i] for i in ids}
 
 

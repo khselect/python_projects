@@ -180,6 +180,12 @@ def publish_eval(start: str = "2007-01-01", source=None, fred=None, df=None, pri
     res = evaluate(df, prices[SPX].reindex(df.index).ffill(), cfg["regime_expansion_min"], cfg["regime_riskoff_max"])
     res.update(generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                source=f"{source.name}+{fred.name}", note="신용(하이일드)은 최근 3년만 — 그 이전은 두 안 모두 신용 기여 0")
+    try:  # 회사채 금리와 주가 하락 — 서술 통계 카드 (v0.27)
+        from pf.macro.bondcheck import collect
+
+        res["bond_check"] = collect(source, fred)
+    except Exception:
+        res["bond_check"] = None
     EVAL_PATH.parent.mkdir(parents=True, exist_ok=True)
     _write_json(EVAL_PATH, res, indent=1)
     return res
