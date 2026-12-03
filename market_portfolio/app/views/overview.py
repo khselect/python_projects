@@ -70,7 +70,7 @@ def price_table(items: list[dict], periods=("1D", "1M", "YTD")) -> pd.DataFrame:
             rows.append({"항목": i["name"], "가격": "—"})
             continue
         rows.append({"항목": i["name"], "가격": num(i["last"]), **{p: pct(i.get(p)) for p in periods},
-                     "52주 위치": i.get("pos52"), "60일": i.get("spark") or []})
+                     "52주 위치": None if i.get("pos52") is None else i["pos52"] * 100, "60일": i.get("spark") or []})
     return pd.DataFrame(rows)
 
 
@@ -84,11 +84,9 @@ def _styled(df: pd.DataFrame, cols):
 
 COLS = {
     "52주 위치": st.column_config.ProgressColumn("52주 위치", help="52주 최저(0) ~ 최고(100%) 사이 현재 위치",
-                                              min_value=0, max_value=1, format="percent"),
+                                              min_value=0, max_value=100, format="%.0f%%", width="small"),
     "60일": st.column_config.LineChartColumn("60일", width="small"),
 }
-
-COMMODITY_ROW_H = 67  # 원자재 행 높이 — 표 높이 ≈ 오른쪽 국채 곡선 + 금리 표 높이 (빈 칸 없이)
 
 # ── 주요 지수 ────────────────────────────────────────────
 st.subheader(panels["indices"]["title"])
@@ -104,30 +102,25 @@ for row in (idx[:4], idx[4:]):
                  help=f"1개월 {pct(i.get('1M'))} · YTD {pct(i.get('YTD'))} · 52주 고점 대비 {pct(i.get('from_hi'))}"
                       + (" · VIX는 오르면 불안이 커진다는 뜻이라 색을 반대로 표시" if i["id"] == "VIX" else ""))
 
-# ── 원자재 · 미 국채 ─────────────────────────────────────
-# 원자재는 넓게(52주 위치·60일 추이까지 보이게), 국채는 오른쪽에 곡선 → 표로 위아래. 원자재 행을 높여 두 열 높이를 맞춘다
-left, right = st.columns([3.3, 2], gap="large")
-with left:
-    st.subheader(panels["commodities"]["title"])
-    t = price_table(panels["commodities"]["items"])
-    st.dataframe(_styled(t, ["1D", "1M", "YTD"]), hide_index=True, width="stretch", row_height=COMMODITY_ROW_H,
-                 height=38 + COMMODITY_ROW_H * len(t), column_config={
-                     "항목": st.column_config.TextColumn("항목", width=72),
-                     **{c: st.column_config.TextColumn(c, width=w) for c, w in (("가격", 50), ("1D", 52), ("1M", 54), ("YTD", 58))},
-                     "52주 위치": {**COLS["52주 위치"], "width": 70}, "60일": {**COLS["60일"], "width": 60}})
-with right:
-    tr = panels["treasuries"]
-    st.subheader(tr["title"])
-    sp = tr.get("spread")
-    if sp:
-        st.caption(f"{sp['label']} {sp['bp']:+.0f}bp (1개월 {sp['bp_1m']:+.0f}bp)" + (" · ⚠️ 역전" if sp["inverted"] else ""),
-                   help=tip("curve"))
-    st.plotly_chart(yield_curve(tr["curve"], height=175), width="stretch", config={"displayModeBar": False})
-    rows = [{"만기": i["name"], "금리": "—" if i.get("missing") else f"{i['last']:.2f}%",
-             **{k: ("—" if i.get("missing") or i["bp"][k] is None else f"{i['bp'][k]:+.0f}") for k in ("1D", "1M", "YTD")}}
-            for i in tr["items"]]
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
-                 column_config={k: st.column_config.TextColumn(k, help=f"{k} 변화 (bp)") for k in ("1D", "1M", "YTD")})
+# ── 원자재 ───────────────────────────────────────────────
+# 원자재·미 국채는 위아래로 (12-03: 좌우 2분할은 좁은 화면에서 칸이 잘리고 숫자가 두 줄로 꺾였다)
+st.subheader(panels["commodities"]["title"])
+t = price_table(panels["commodities"]["items"])
+st.dataframe(_styled(t, ["1D", "1M", "YTD"]), hide_index=True, width="stretch", column_config=COLS)
+
+# ── 미 국채 — 수익률곡선 위, 만기별 표 아래 (좁은 화면에서도 잘리지 않게) ──
+tr = panels["treasuries"]
+st.subheader(tr["title"])
+sp = tr.get("spread")
+if sp:
+    st.caption(f"{sp['label']} {sp['bp']:+.0f}bp (1개월 {sp['bp_1m']:+.0f}bp)" + (" · ⚠️ 역전" if sp["inverted"] else "")
+               + " · 표의 변화는 bp", help=tip("curve"))
+st.plotly_chart(yield_curve(tr["curve"], height=220), width="stretch", config={"displayModeBar": False})
+rows = [{"만기": i["name"], "금리": "—" if i.get("missing") else f"{i['last']:.2f}%",
+         **{k: ("—" if i.get("missing") or i["bp"][k] is None else f"{i['bp'][k]:+.0f}") for k in ("1D", "1W", "1M", "YTD")}}
+        for i in tr["items"]]
+st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+             column_config={k: st.column_config.TextColumn(k, help=f"{k} 변화 (bp)") for k in ("1D", "1W", "1M", "YTD")})
 
 # ── 섹터 ─────────────────────────────────────────────────
 st.subheader(panels["sectors"]["title"])
