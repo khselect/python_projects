@@ -36,6 +36,8 @@ st.caption("다음 실적에 어떻게 반응할까 — 과거 실적 반응으�
 
 # 오른쪽 열은 종합 인사이트 패널이 차지 (v0.16) — 비교 조회는 탭으로 이동
 tickers = cov.tickers
+if st.session_state.get("goto_ticker") in tickers:  # 위 구성 종목 칩에서 넘어옴
+    st.session_state["ticker"] = st.session_state.pop("goto_ticker")
 if st.session_state.get("ticker") not in tickers:
     st.session_state["ticker"] = "AVGO"
 ticker = st.selectbox("종목", tickers, key="ticker")

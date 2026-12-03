@@ -31,8 +31,8 @@ STICKY_CSS = """
     align-items: flex-start;
   }
   div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"][data-testid="stColumn"]:has(.synth-anchor) {
-    position: sticky; top: 3.75rem; align-self: flex-start; height: auto;
-    max-height: calc(100vh - 4.5rem); overflow-y: auto;
+    position: sticky; top: 5.5rem; align-self: flex-start; height: auto;
+    max-height: calc(100vh - 6.25rem); overflow-y: auto;
     border-left: 1px solid #e6e6e6; padding-left: 1rem;
   }
 }

@@ -26,8 +26,12 @@ pages = [
 # 그 폭을 가운데 화면과 오른쪽 종합 인사이트 패널에 4:1로 나눈다.
 LAYOUT_CSS = """
 <style>
+/* 위 메뉴 탭: 글자 약 2배(14 → 28px), 머리 높이도 맞춰 키운다 (12-03) */
+header[data-testid="stHeader"] { height: 5rem; }
+a[data-testid="stTopNavLink"] { height: auto; padding: 0.35rem 0.9rem; }
+a[data-testid="stTopNavLink"] span, a[data-testid="stTopNavLink"] p { font-size: 28px; line-height: 1.3; }
 @media (min-width: 900px) {
-  div[data-testid="stMainBlockContainer"] { padding-left: 3rem; padding-right: 3rem; padding-top: 4.5rem; }
+  div[data-testid="stMainBlockContainer"] { padding-left: 3rem; padding-right: 3rem; padding-top: 6.5rem; }
 }
 </style>
 """
@@ -35,7 +39,7 @@ LAYOUT_CSS = """
 nav = st.navigation(pages, position="top")
 st.html(LAYOUT_CSS)
 topbar()
-center, right = st.columns([4, 1], gap="large")
+center, right = st.columns([3.7, 1], gap="large")  # 간격을 빼고 보이는 폭이 4:1
 with right:  # 패널을 먼저 그린다 — 화면이 자료 없음으로 st.stop()해도 패널은 남도록
     render_panel(nav.url_path)
 with center:

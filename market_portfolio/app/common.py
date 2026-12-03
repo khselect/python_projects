@@ -60,14 +60,32 @@ def tip(key: str) -> str | None:
     return item["tip"] if item else None
 
 
+def _pick_member() -> None:
+    """구성 종목 칩을 누르면: 그 종목을 V로 넘기고 칩 선택은 비운다 (칩은 이동 버튼처럼 쓴다)."""
+    t = st.session_state.get("member_pick")
+    if t:
+        st.session_state["goto_ticker"] = t   # V가 selectbox를 그리기 전에 읽는다 (위젯 키는 화면 이동 때 지워지므로 따로)
+        st.session_state["_goto_ticker"] = True
+        st.session_state["last_ticker"] = t  # 패널은 화면보다 먼저 그리므로 여기서 미리 바꿔 둔다
+    st.session_state["member_pick"] = None
+
+
 def topbar() -> None:
     """화면 위 탭 바로 아래: 관심 그룹(한 줄 칩) + 데이터 상태 한 줄 (12-03: 왼쪽 사이드바 → 상단)."""
     cov = coverage()
     options = [g.id for g in cov.groups]
     if st.session_state.get("group") not in options:
         st.session_state["group"] = cov.defaults.get("groups", options[:1])[0]
-    st.pills("관심 그룹", options, format_func=lambda gid: cov.group(gid).name, key="group",
-             required=True, width="stretch")
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.pills("관심 그룹", options, format_func=lambda gid: cov.group(gid).name, key="group",
+                 required=True, width="content", wrap=True)
+    with right:  # 고른 그룹의 구성 종목 — 누르면 V. 종목 상세로
+        g = cov.group(st.session_state["group"])
+        st.pills(f"{g.name} 구성 종목 — 누르면 V. 종목 상세", list(g.members), key="member_pick",
+                 on_change=_pick_member, width="stretch", wrap=True)
+    if st.session_state.pop("_goto_ticker", False):
+        st.switch_page("views/ticker.py")
     st.caption(f"데이터: {'합성(오프라인)' if offline() else '실데이터'} · 기준일 {latest_asof()} · "
                f"{batch_status()} · LLM 호출: 화면 0회 · 질문할 때만")
 
