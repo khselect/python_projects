@@ -125,11 +125,12 @@ st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
 # ── 섹터 ─────────────────────────────────────────────────
 st.subheader(panels["sectors"]["title"])
 sec = [i for i in panels["sectors"]["items"] if not i.get("missing")]
-above = sum(1 for i in sec if (i.get("vs_ma200") or 0) > 0)
-st.caption(f"기간별 수익률(%) · ▲ 200일선 위 / ▽ 아래 — {above}/{len(sec)}개 위, 이 비율이 II. 시장 층의 '섹터 폭' 지표입니다 · "
-           "색은 기간(열)마다 따로 비교 · 1개월 수익률 순",
+tops = [i for i in sec if not i.get("parent")]  # 섹터 안 업종(└ 반도체)은 섹터 폭 계산에서 뺀다
+above = sum(1 for i in tops if (i.get("vs_ma200") or 0) > 0)
+st.caption(f"기간별 수익률(%) · ▲ 200일선 위 / ▽ 아래 — 섹터 {above}/{len(tops)}개 위, 이 비율이 II. 시장 층의 '섹터 폭' 지표입니다 · "
+           "색은 기간(열)마다 따로 비교 · 1개월 수익률 순 · └ 반도체(SOXX)는 기술(XLK) 안 업종이라 기술 바로 아래에 따로 보이고 섹터 수에는 넣지 않습니다",
            help=tip("sectors"))
-st.plotly_chart(sector_heatmap(sec), width="stretch", config={"displayModeBar": False})
+st.plotly_chart(sector_heatmap(sec, height=max(380, 32 * len(sec) + 30)), width="stretch", config={"displayModeBar": False})
 
 src = "합성 데이터(오프라인)" if d["source"].startswith("synthetic") else "Yahoo(개인 분석용) · FRED"
 st.caption(f"출처: {src}. 지수·선물 시세는 비공개 운영 단계 전용입니다. {d['notice']['fred']} "

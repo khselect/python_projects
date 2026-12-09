@@ -198,8 +198,15 @@ def yield_curve(curve: dict, height: int = 230) -> go.Figure:
 
 
 def sector_heatmap(items: list[dict], periods=("1D", "1W", "1M", "3M", "YTD", "1Y"), height: int = 380) -> go.Figure:
-    """섹터 × 기간 수익률 히트맵. 열마다 범위가 달라 색은 열 안에서 비교한다(칸에 값 표기)."""
-    items = sorted(items, key=lambda i: i.get("1M") or 0, reverse=True)
+    """섹터 × 기간 수익률 히트맵. 열마다 범위가 달라 색은 열 안에서 비교한다(칸에 값 표기).
+    parent가 있는 줄(섹터 안 업종, 예: 기술 ⊃ 반도체)은 정렬하지 않고 부모 섹터 바로 아래에 둔다."""
+    tops = sorted([i for i in items if not i.get("parent")], key=lambda i: i.get("1M") or 0, reverse=True)
+    kids = [i for i in items if i.get("parent")]
+    items = []
+    for t in tops:
+        items.append(t)
+        items += [k for k in kids if k["parent"] == t["id"]]
+    items += [k for k in kids if k not in items]  # 부모가 빠졌으면 맨 아래
     names = [i["name"] + (" ▲" if (i.get("vs_ma200") or 0) > 0 else " ▽") for i in items]
     z, text = [], []
     for i in items:

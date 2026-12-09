@@ -203,7 +203,10 @@ def overview_digest(ov: dict, macro: dict | None = None) -> Digest:
     sp = P["treasuries"].get("spread")
     if sp:
         facts.append(f"10년−2년 금리차 {sp['bp']:+.0f}bp" + (" (역전)" if sp["inverted"] else ""))
-    sec = [i for i in P["sectors"]["items"] if not i.get("missing") and i.get("1M") is not None]
+    sec = [i for i in P["sectors"]["items"] if not i.get("missing") and i.get("1M") is not None and not i.get("parent")]
+    semi = next((i for i in P["sectors"]["items"] if i.get("parent") and i.get("1M") is not None), None)
+    if semi:  # 섹터 안 업종 — 섹터 순위·폭과 따로
+        facts.append(f"반도체(SOXX, 기술 섹터 안 업종) 1개월 {pct(semi['1M'])}, 연초 대비 {pct(semi.get('YTD'))}")
     if sec:
         sec.sort(key=lambda i: i["1M"], reverse=True)
         above = sum(1 for i in sec if (i.get("vs_ma200") or 0) > 0)

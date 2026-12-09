@@ -36,7 +36,9 @@ def test_build_overview_offline():
     px = SyntheticSource().prices(syms, start="2024-06-01")
     ys = SyntheticFred().frame([i["symbol"] for i in cfg["panels"]["treasuries"]["items"]], start="2024-06-01")
     d = build(px, ys, cfg, "synthetic")
-    assert [len(d["panels"][k]["items"]) for k in ("indices", "commodities", "treasuries", "sectors")] == [8, 6, 5, 11]
+    assert [len(d["panels"][k]["items"]) for k in ("indices", "commodities", "treasuries", "sectors")] == [8, 6, 5, 12]
+    sec = d["panels"]["sectors"]["items"]
+    assert [i["id"] for i in sec if i.get("parent")] == ["SOXX"] and sum(not i.get("parent") for i in sec) == 11  # 섹터 11 + 업종 1
     assert d["vix_regime"]["label"] in ("안정", "보통", "위기")
     c = d["panels"]["treasuries"]["curve"]
     assert c["maturities"] == [1, 2, 5, 10, 30] and len(c["현재"]) == 5
@@ -140,3 +142,14 @@ def test_false_riskoff_split_rebound_vs_pure():
     v = evaluate(df, px, 4, -4)["variants"]["v10"]
     assert v["rebound_lag_share"] == round(20 / 400, 3) and v["pure_false_share"] == round(20 / 400, 3)
     assert abs(v["false_riskoff_share"] - (v["rebound_lag_share"] + v["pure_false_share"])) < 0.002
+
+
+def test_sector_heatmap_puts_subindustry_under_parent():
+    import sys
+    sys.path.insert(0, "app")
+    from charts import sector_heatmap
+
+    items = [{"id": "XLK", "name": "기술", "1M": -0.05}, {"id": "XLF", "name": "금융", "1M": 0.03},
+             {"id": "SOXX", "name": "└ 반도체", "1M": 0.20, "parent": "XLK"}]
+    fig = sector_heatmap(items)
+    assert [y.split(" ")[0] for y in fig.data[0].y] == ["금융", "기술", "└"]   # 반도체는 1M 1위여도 기술 바로 아래

@@ -96,7 +96,8 @@ def build(prices: pd.DataFrame, yields: dict[str, pd.Series], cfg: dict, source_
         items = []
         for it in panels[key]["items"]:
             col = prices[it["symbol"]] if it["symbol"] in prices else pd.Series(dtype=float)
-            items.append({"id": it["id"], "name": it["name"], "symbol": it["symbol"], **price_stats(col)})
+            items.append({"id": it["id"], "name": it["name"], "symbol": it["symbol"], **price_stats(col),
+                          **({"parent": it["parent"]} if it.get("parent") else {})})  # 섹터 안 업종(예: 기술 ⊃ 반도체)
         out_panels[key] = {"title": panels[key]["title"], "items": items}
 
     t_items, curves = [], {k: [] for k in CURVE_AGO}

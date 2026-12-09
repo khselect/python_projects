@@ -34,6 +34,9 @@ panels:
     title: 섹터 (SPDR ETF)
     items:
       - {id: XLK,  name: "기술",        symbol: XLK}
+      # 반도체는 GICS상 기술(IT) 섹터 안 업종이라 XLK에 이미 섞여 있다(상위 10종목 중 NVDA·AVGO·AMD·MU·INTC 27%, 12-09).
+      # 따로 보이도록 기술 바로 아래 한 줄로 — parent가 있는 줄은 섹터 폭(n/11) 계산에서 뺀다. SOXX = 반도체 그룹 벤치마크
+      - {id: SOXX, name: "└ 반도체 (SOXX)", symbol: SOXX, parent: XLK}
       - {id: XLC,  name: "커뮤니케이션", symbol: XLC}
       - {id: XLY,  name: "임의소비재",   symbol: XLY}
       - {id: XLF,  name: "금융",        symbol: XLF}
