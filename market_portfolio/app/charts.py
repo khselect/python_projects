@@ -416,3 +416,59 @@ def calibration_chart(cal: list[dict], height: int = 240) -> go.Figure:
     fig.update_xaxes(range=[0, 100])
     fig.update_yaxes(range=[0, 100], ticksuffix="%")
     return fig
+
+
+# ── VI. 주간 동향 (F22) ──────────────────────────────────────────
+# 키워드 수 = 크기(단색 파랑), 주간 등락 = 극성(상승 파랑 / 하락 빨강, 기존 발산 쌍), 월 × 키워드 = 단색 연→진.
+
+def keyword_bars(rows: list[dict], height: int | None = None) -> go.Figure:
+    """추적 키워드 언급 기사 수 (가로 막대, 큰 순 위에서 아래). rows: [{keyword, n}]"""
+    rows = [r for r in rows if r["n"] > 0][::-1]
+    fig = go.Figure(go.Bar(
+        x=[r["n"] for r in rows], y=[r["keyword"] for r in rows], orientation="h",
+        marker=dict(color=MEDIAN, cornerradius=4), text=[r["n"] for r in rows], textposition="outside",
+        textfont=dict(color=INK_2), hovertemplate="%{y}: 기사 %{x}건<extra></extra>", cliponaxis=False,
+    ))
+    _layout(fig, height or max(160, 26 * len(rows) + 40), "", "")
+    fig.update_layout(showlegend=False, bargap=0.35, margin=dict(l=8, r=28, t=8, b=8))
+    fig.update_xaxes(ticksuffix="", showticklabels=False, showgrid=False)
+    fig.update_yaxes(showgrid=False, tickfont=dict(color=INK))
+    return fig
+
+
+def weekly_change_bars(rows: list[dict], height: int | None = None) -> go.Figure:
+    """주간 등락률(%) 가로 막대. rows: [{name, chg_pct}] — 큰 순 위에서 아래, 0 기준 좌우."""
+    rows = sorted([r for r in rows if r.get("chg_pct") is not None], key=lambda r: r["chg_pct"])
+    vals = [r["chg_pct"] for r in rows]
+    fig = go.Figure(go.Bar(
+        x=vals, y=[r["name"] for r in rows], orientation="h",
+        marker=dict(color=[UP if v >= 0 else DOWN for v in vals], cornerradius=4),
+        text=[f"{v:+.2f}%" for v in vals], textposition="outside", textfont=dict(color=INK_2),
+        hovertemplate="%{y}: %{x:+.2f}%<extra></extra>", cliponaxis=False,
+    ))
+    _layout(fig, height or max(180, 26 * len(rows) + 40), "", "")
+    fig.update_layout(showlegend=False, bargap=0.35, margin=dict(l=8, r=8, t=8, b=8))
+    # 바깥 라벨이 축 이름과 겹치지 않게 양쪽에 여백 (음수 막대의 라벨은 막대 왼쪽에 놓인다)
+    span = max([abs(v) for v in vals] + [0.01])
+    fig.update_xaxes(zeroline=True, zerolinecolor="#b3b3b3", zerolinewidth=1, showgrid=False, showticklabels=False,
+                     range=[min(min(vals, default=0), 0) - 0.4 * span, max(max(vals, default=0), 0) + 0.4 * span])
+    fig.update_yaxes(showgrid=False, tickfont=dict(color=INK))
+    return fig
+
+
+def keyword_heatmap(m: dict, height: int | None = None) -> go.Figure:
+    """월 × 추적 키워드 언급 수. m: {months, keywords, z} (pf.briefing.view.keyword_matrix)."""
+    z = m["z"]
+    zmax = max((v for row in z for v in row), default=1) or 1
+    fig = go.Figure(go.Heatmap(
+        z=z, x=[f"{int(x[5:])}월" for x in m["months"]], y=m["keywords"],
+        colorscale=[[0, "#f4f8fd"], [0.15, BAND_OUTER], [0.5, BAND_INNER], [1, MEDIAN]], zmin=0, zmax=zmax,
+        xgap=2, ygap=2, showscale=False,
+        text=[[str(v) if v else "" for v in row] for row in z], texttemplate="%{text}",
+        textfont=dict(size=11), hovertemplate="%{y} · %{x}: %{z}<extra></extra>",
+    ))
+    _layout(fig, height or max(200, 26 * len(m["keywords"]) + 50), "", "")
+    fig.update_layout(showlegend=False, margin=dict(l=8, r=8, t=8, b=8))
+    fig.update_xaxes(ticksuffix="", side="top", showgrid=False, tickfont=dict(color=INK))
+    fig.update_yaxes(showgrid=False, autorange="reversed", tickfont=dict(color=INK))
+    return fig

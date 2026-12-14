@@ -118,16 +118,32 @@ def read_docx(path: Path) -> Doc:
         if "word/_rels/document.xml.rels" in z.namelist():
             for r in ET.fromstring(z.read("word/_rels/document.xml.rels")):
                 rels[r.get("Id")] = r.get("Target")
-    for p in body.iter(f"{_W}p"):
+    def para(p) -> None:
         style = p.find(f"{_W}pPr/{_W}pStyle")
         sv = (style.get(f"{_W}val") or "").lower() if style is not None else ""
         text = clean_text("".join(t.text or "" for t in p.iter(f"{_W}t")))
-        for h in p.iter(f"{_W}hyperlink"):
+        if text:
+            doc.blocks.append(("head" if ("heading" in sv or "title" in sv or sv.startswith("제목")) else "text", text))
+
+    def links(el) -> None:
+        for h in el.iter(f"{_W}hyperlink"):
             rid = h.get(f"{_R}id")
             if rid in rels:
                 doc.links.append((rels[rid], clean_text("".join(t.text or "" for t in h.iter(f"{_W}t")))))
-        if text:
-            doc.blocks.append(("head" if ("heading" in sv or "title" in sv or sv.startswith("제목")) else "text", text))
+
+    root = body.find(f"{_W}body")
+    for el in (root if root is not None else body):
+        if el.tag == f"{_W}p":
+            links(el)
+            para(el)
+        elif el.tag == f"{_W}tbl":  # 표는 행 하나를 한 단락으로 (칸마다 단락이 되면 키워드 표가 수십 줄로 흩어진다)
+            links(el)
+            for tr in el.iter(f"{_W}tr"):
+                cells = [clean_text(" ".join("".join(t.text or "" for t in p.iter(f"{_W}t")) for p in tc.iter(f"{_W}p")))
+                         for tc in tr.iter(f"{_W}tc")]
+                cells = [c for c in cells if c]
+                if cells:
+                    doc.blocks.append(("text", " · ".join(cells)))
     for _, t in doc.blocks:
         for u in re.findall(r"https?://[^\s<>()\[\]]+", t):
             doc.links.append((u.rstrip(".,"), ""))

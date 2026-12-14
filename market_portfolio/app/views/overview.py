@@ -60,6 +60,34 @@ if m:
         st.switch_page("views/macro.py")
 st.caption(f"기준일 {d['asof']} (종목마다 마지막 거래일이 다를 수 있음 · 한국·미국 휴장일)")
 
+
+# ── 이번 주 동향 (VI. 주간 동향 최신 리포트 요약, F22) — 수치 화면은 그대로 두고 카드 하나만 ──
+@st.cache_data(ttl=120)
+def _weekly():
+    from pf.briefing.view import latest
+
+    return latest()
+
+
+def _open_briefing(rid: int) -> None:
+    st.session_state["briefing_jump"] = rid
+
+
+wk = _weekly()
+if wk:
+    from pf.briefing.view import KIND_LABEL
+
+    with st.container(border=True):
+        st.markdown("**이번 주 동향**", help="매주 토요일 08:00 배치가 만든 VI. 주간 동향의 최신 리포트 요약입니다.")
+        cols = st.columns(len(wk))
+        for c, (k, row) in zip(cols, wk.items()):
+            with c:
+                st.caption(f"{KIND_LABEL[k]} · {row['period_start']} ~ {row['period_end']}")
+                text = (row.get("summary") or "").replace("~", "\\~").replace("$", "\\$")
+                st.markdown(text[:220] + ("…" if len(text) > 220 else ""))
+                if st.button("VI. 리포트 보기 →", key=f"wk_{k}", on_click=_open_briefing, args=(row["id"],)):
+                    st.switch_page("views/briefing.py")
+
 panels = d["panels"]
 
 

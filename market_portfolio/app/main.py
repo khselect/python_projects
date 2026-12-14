@@ -1,6 +1,6 @@
-"""market.sielain.com 진입점. 화면 순서는 탑다운: I. 시장 개요 → II. 매크로 → III. 캘린더 → IV. 그룹 → V. 종목.
+"""market.sielain.com 진입점. 화면 순서는 탑다운: I. 시장 개요 → II. 매크로 → III. 캘린더 → IV. 그룹 → V. 종목 → VI. 주간 동향.
 
-위: 메뉴 탭(I~V) + 관심 그룹 칩. 아래: 가운데 화면 | 오른쪽 종합 인사이트 패널(4:1, 항상 표시, 스크롤 고정).
+위: 메뉴 탭(I~VI) + 관심 그룹 칩. 아래: 가운데 화면 | 오른쪽 종합 인사이트 패널(4:1, 항상 표시, 스크롤 고정).
 패널은 화면보다 먼저 그린다(화면의 st.stop()에 영향받지 않게). 위젯 선택값은 다시 실행되기 전에
 session_state에 들어가므로, 화면에서 고른 종목·그룹이 패널에 그대로 반영된다.
 """
@@ -20,6 +20,7 @@ pages = [
     st.Page("views/calendar.py", title="III. 실적 캘린더", url_path="calendar"),
     st.Page("views/group.py", title="IV. 그룹 상세", url_path="group"),
     st.Page("views/ticker.py", title="V. 종목 상세", url_path="ticker"),
+    st.Page("views/briefing.py", title="VI. 주간 동향", url_path="briefing"),
 ]
 
 # 화면 구성 (12-03): 메뉴는 위 탭, 관심 그룹은 탭 바로 아래 칩 — 왼쪽 사이드바를 없애고

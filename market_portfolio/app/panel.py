@@ -105,6 +105,12 @@ def _md(s: str) -> str:
 
 def _ai_section(page_path: str, gid: str, t: str | None) -> None:
     """F20 1단계: 매일 배치가 미리 만든 해설을 읽기만 한다 (페이지 조회당 LLM 호출 0)."""
+    if page_path == "briefing":  # VI: 리포트 본문이 곧 AI 해설 — 따로 미리 생성하지 않는다
+        st.markdown("**AI 해설**", help="주간 리포트의 문장은 매주 배치에서 로컬 sLLM이 근거 기사·수치로 쓰고, "
+                    "인용 번호·숫자·금지어를 코드로 대조해 통과한 것만 보여줍니다. 통과하지 못한 항목은 근거 요약입니다.")
+        st.caption("이 화면의 해설은 가운데 리포트 본문에 있습니다. 아래 질문은 지금 보는 리포트를 근거로 답합니다.")
+        _qa_section(page_path, gid, t)
+        return
     if page_path == "overview":
         d = _ai("overview", "overview") or _ai("macro", "macro")
     elif page_path == "macro":
@@ -173,6 +179,15 @@ def _page_digest(page_path: str, gid: str, t: str | None):
 
     m = _macro()
     try:
+        if page_path == "briefing":  # VI: 지금 고른 리포트 (위젯 값은 다시 실행 전에 session_state에 있다)
+            from pf.briefing import view
+
+            rid = st.session_state.get("bf_report")
+            if not rid:  # 첫 진입: 패널이 본문보다 먼저 그려져 아직 고른 리포트가 없다 → 본문 기본값(가장 최근)과 같게
+                rid = next(iter(sorted(view.latest().values(), key=lambda x: (x["period_end"], x["kind"] == "ai"),
+                                       reverse=True)), {}).get("id")
+            r = view.report(rid) if rid else None
+            return view.digest(r) if r else None
         if page_path == "overview" and _overview():
             return overview_digest(_overview(), m)
         if page_path == "macro" and m:

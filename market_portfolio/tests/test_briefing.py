@@ -271,3 +271,33 @@ def test_next_weekly_and_due(tmp_path):
     generate.generate_week(date(2026, 12, 12), db_path=dbp)
     assert not sch.weekly_due(sat_after, "SAT", "08:00", db_path=dbp)
     assert sch.weekly_due(datetime(2026, 12, 19, 9, 0, tzinfo=kst), "SAT", "08:00", db_path=dbp)
+
+
+# ── VI 화면 읽기 함수 ──────────────────────────────────────────────
+
+def test_view_archive_latest_matrix_digest(dbp):
+    from pf.briefing import view
+
+    assert view.archive(dbp) == {"years": [], "by_year": {}}          # DB 없음 → 빈 화면
+    assert view.latest(dbp) == {}
+    for end in (date(2026, 11, 27), date(2026, 12, 4), date(2026, 12, 11)):
+        generate.generate("ai", end, db_path=dbp)
+    generate.generate("stock", date(2026, 12, 11), db_path=dbp)
+    arc = view.archive(dbp)
+    assert arc["years"] == [2026] and set(arc["by_year"][2026]) == {11, 12}
+    assert len(view.archive(dbp, kind="ai")["by_year"][2026][12]) == 2
+    lat = view.latest(dbp)
+    assert lat["ai"]["period_end"] == lat["stock"]["period_end"] == "2026-12-11"
+    m = view.keyword_matrix("ai", 2026, dbp)
+    assert m["months"] == ["2026-11", "2026-12"] and m["basis"] == {"기사 수"}
+    assert len(m["z"]) == len(m["keywords"]) and all(len(row) == 2 for row in m["z"])
+    tot = [sum(row) for row in m["z"]]
+    assert tot == sorted(tot, reverse=True)                          # 합계 큰 순
+    st = view.report(lat["stock"]["id"], dbp)
+    d = view.digest(st)
+    assert d.kind == "briefing" and d.key == f"stock-{st['id']}" and len(d.facts) <= 40
+    assert any("주간" in f and "%" in f for f in d.facts)              # 지수·섹터 숫자는 저장값에서
+    with db.session(dbp) as con:
+        db.soft_delete(con, st["id"])
+    assert view.report(st["id"], dbp) is None                         # 삭제 표시 → 화면에서 숨김
+    assert "stock" not in view.latest(dbp)
