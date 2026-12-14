@@ -21,6 +21,7 @@ pages = [
     st.Page("views/group.py", title="IV. 그룹 상세", url_path="group"),
     st.Page("views/ticker.py", title="V. 종목 상세", url_path="ticker"),
     st.Page("views/briefing.py", title="VI. 주간 동향", url_path="briefing"),
+    st.Page("views/admin.py", title="관리", url_path="admin"),  # VI 리포트 삭제·복구·다시 생성·이관 (F22 3단계)
 ]
 
 # 화면 구성 (12-03): 메뉴는 위 탭, 관심 그룹은 탭 바로 아래 칩 — 왼쪽 사이드바를 없애고

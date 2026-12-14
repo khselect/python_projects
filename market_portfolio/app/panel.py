@@ -105,6 +105,10 @@ def _md(s: str) -> str:
 
 def _ai_section(page_path: str, gid: str, t: str | None) -> None:
     """F20 1단계: 매일 배치가 미리 만든 해설을 읽기만 한다 (페이지 조회당 LLM 호출 0)."""
+    if page_path == "admin":  # 관리 화면: 해설·질문 대상이 없다
+        st.markdown("**AI 해설**")
+        st.caption("관리 화면에는 AI 해설과 질문하기가 없습니다. 리포트 내용은 VI. 주간 동향에서 보고 물어보세요.")
+        return
     if page_path == "briefing":  # VI: 리포트 본문이 곧 AI 해설 — 따로 미리 생성하지 않는다
         st.markdown("**AI 해설**", help="주간 리포트의 문장은 매주 배치에서 로컬 sLLM이 근거 기사·수치로 쓰고, "
                     "인용 번호·숫자·금지어를 코드로 대조해 통과한 것만 보여줍니다. 통과하지 못한 항목은 근거 요약입니다.")

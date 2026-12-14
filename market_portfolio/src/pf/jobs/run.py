@@ -14,6 +14,7 @@
   python -m pf.jobs.run briefing-list [--year 2026] [--month 3] [--deleted]   목록
   python -m pf.jobs.run briefing-feeds [--kind ai]           RSS 피드 점검 (피드별 기사 수·실패 사유)
   python -m pf.jobs.run briefing-import <폴더|파일> [--replace] [--dry-run]   과거 스킬 리포트(HTML·DOCX·MD) 이관
+  python -m pf.jobs.run briefing-queue [--run]               관리 화면 '다시 생성' 대기열 보기 / 지금 처리
 
 컨테이너: docker compose exec market-app python -m pf.jobs.run publish --group semis
 """
@@ -27,6 +28,7 @@ import time
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from pf.publish.ticker import (
     PUBLISH_DIR,
@@ -260,6 +262,21 @@ def briefing_cmd(a) -> int:
         print(f"[briefing-import] 파일 {len(rows)}개 · 저장 {saved} · 건너뜀 {sum(r['result'] == '건너뜀' for r in rows)}"
               f" · 실패 {sum(r['result'] == '실패' for r in rows)}")
         return 0
+    if a.cmd == "briefing-queue":
+        if a.run:
+            from pf.jobs.scheduler import process_queue
+
+            print(f"[briefing-queue] 처리 {process_queue()}건")
+        try:
+            con = bdb.connect(readonly=True)
+        except FileNotFoundError:
+            print("주간 동향 DB 없음")
+            return 1
+        with con:
+            for q in bdb.list_requests(con, 15):
+                why = q["info"].get("error") or q["info"].get("status") or ""
+                print(f"  #{q['id']:<4} {q['status']:9} {q['kind']:5} ~{q['period_end']}  요청 {datetime.fromisoformat(q['requested_at']).astimezone(ZoneInfo('Asia/Seoul')):%m-%d %H:%M} KST  {why}")
+        return 0
     if a.cmd == "briefing-feeds":
         from datetime import timedelta
 
@@ -362,6 +379,8 @@ def main(argv=None) -> int:
     bi.add_argument("path")
     bi.add_argument("--replace", action="store_true")
     bi.add_argument("--dry-run", action="store_true")
+    bq = sub.add_parser("briefing-queue")
+    bq.add_argument("--run", action="store_true")
     a = ap.parse_args(argv)
 
     if a.cmd.startswith("briefing"):

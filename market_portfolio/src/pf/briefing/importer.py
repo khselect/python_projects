@@ -314,3 +314,23 @@ def run_import(target: Path, *, replace: bool = False, dry_run: bool = False, db
         shutil.copy2(p, IMPORT_DIR / f"{rid}_{p.name}")
         out.append({**row, "result": "저장", "report_id": rid})
     return out
+
+
+INBOX_DIR = DATA_DIR / "briefing" / "inbox"
+
+
+def import_uploads(files: list[tuple[str, bytes]], *, replace: bool = False, dry_run: bool = False,
+                   db_path=None, inbox: Path | None = None) -> list[dict]:
+    """관리 화면 업로드 → data/briefing/inbox/<시각>/ 에 저장 → run_import. 파일 이름은 경로를 떼고 쓴다."""
+    from datetime import datetime
+
+    d = Path(inbox or INBOX_DIR) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    d.mkdir(parents=True, exist_ok=True)
+    for name, data in files:
+        safe = Path(name).name.replace("/", "_").replace("\\", "_") or "upload"
+        if Path(safe).suffix.lower() in SUFFIXES:
+            (d / safe).write_bytes(data)
+    out = run_import(d, replace=replace, dry_run=dry_run, db_path=db_path)
+    if dry_run:
+        shutil.rmtree(d, ignore_errors=True)
+    return out

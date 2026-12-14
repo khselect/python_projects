@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from pf.briefing import db
 
+KST = ZoneInfo("Asia/Seoul")
 KIND_LABEL = {"ai": "AI 트렌드", "stock": "증시"}
 STATUS_LABEL = {"ok": "AI 해설", "partial": "AI 해설 일부", "template": "근거 요약", "imported": "이관 자료"}
 

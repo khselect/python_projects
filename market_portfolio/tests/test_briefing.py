@@ -301,3 +301,74 @@ def test_view_archive_latest_matrix_digest(dbp):
         db.soft_delete(con, st["id"])
     assert view.report(st["id"], dbp) is None                         # 삭제 표시 → 화면에서 숨김
     assert "stock" not in view.latest(dbp)
+
+
+# ── 관리 (3단계) ──────────────────────────────────────────────────
+
+def test_weekly_due_skips_deleted_and_existing_kinds(tmp_path):
+    from pf.jobs import scheduler as sch
+
+    kst = ZoneInfo("Asia/Seoul")
+    sat_after = datetime(2026, 12, 12, 9, 0, tzinfo=kst)
+    dbp = tmp_path / "b.db"
+    assert sch.weekly_due(sat_after, "SAT", "08:00", db_path=dbp) == ["ai", "stock"]
+    a = generate.generate("ai", date(2026, 12, 11), db_path=dbp)
+    assert sch.weekly_due(sat_after, "SAT", "08:00", db_path=dbp) == ["stock"]     # 있는 종류는 다시 안 만듦
+    with db.session(dbp) as con:
+        db.soft_delete(con, a["report_id"])
+    assert sch.weekly_due(sat_after, "SAT", "08:00", db_path=dbp) == ["stock"]     # 일부러 지운 주도 다시 안 만듦
+
+
+def test_queue_enqueue_claim_cancel_stale(dbp):
+    with db.session(dbp) as con:
+        a = db.enqueue(con, "ai", "2026-12-11")
+        assert a and db.enqueue(con, "ai", "2026-12-11") is None                  # 중복 요청은 한 번만
+        b = db.enqueue(con, "stock", "2026-12-11")
+        assert db.cancel_request(con, b)
+        req = db.claim_request(con)
+        assert req["id"] == a and db.claim_request(con) is None                   # 취소된 것은 안 집음
+        assert not db.cancel_request(con, a)                                      # 진행 중은 취소 불가
+        assert db.fail_stale_requests(con) == 1
+        st = {q["id"]: q["status"] for q in db.list_requests(con)}
+    assert st == {a: "failed", b: "cancelled"}
+    assert not db.has_queued(dbp)
+
+
+def test_process_queue_regenerates_and_keeps_old_as_deleted(dbp):
+    from pf.jobs import scheduler as sch
+
+    a = generate.generate("ai", date(2026, 12, 11), db_path=dbp)
+    with db.session(dbp) as con:
+        db.enqueue(con, "ai", "2026-12-11")
+    assert db.has_queued(dbp)
+    assert sch.process_queue(dbp) == 1
+    with db.session(dbp, readonly=True) as con:
+        rows = db.list_reports(con, include_deleted=True)
+        q = db.list_requests(con)[0]
+    live = [r for r in rows if not r["deleted_at"]]
+    assert len(live) == 1 and live[0]["id"] > a["report_id"]
+    assert any(r["id"] == a["report_id"] and r["deleted_at"] for r in rows)        # 이전 것은 복구 가능
+    assert q["status"] == "done" and q["info"]["replaced"] == a["report_id"]
+
+
+def test_regenerate_without_articles_keeps_old(dbp, monkeypatch):
+    a = generate.generate("ai", date(2026, 12, 11), db_path=dbp)
+    monkeypatch.setattr(generate.collect, "gather",
+                        lambda *a, **k: collect.FeedResult(articles=[], feeds={"x": {"ok": False, "n": 0, "error": "t"}}))
+    res = generate.regenerate("ai", date(2026, 12, 11), db_path=dbp)
+    assert not res["ok"] and res["kept_old"]
+    with db.session(dbp, readonly=True) as con:
+        rows = db.list_reports(con, include_deleted=True)
+    assert [(r["id"], r["deleted_at"]) for r in rows] == [(a["report_id"], None)]
+
+
+def test_import_uploads(tmp_path, monkeypatch):
+    monkeypatch.setattr(importer, "IMPORT_DIR", tmp_path / "imports")
+    files = [("../../evil/stock-trends-2026-11-21.html", SLIDES.encode()), ("notes.exe", b"x")]
+    dbp = tmp_path / "b.db"
+    pv = importer.import_uploads(files, dry_run=True, db_path=dbp, inbox=tmp_path / "inbox")
+    assert [r["result"] for r in pv] == ["확인만"] and not dbp.exists()
+    res = importer.import_uploads(files, db_path=dbp, inbox=tmp_path / "inbox")
+    assert [r["result"] for r in res] == ["저장"]
+    assert not (tmp_path / "evil").exists()                                      # 경로는 떼고 저장
+    assert list((tmp_path / "inbox").rglob("*.exe")) == []

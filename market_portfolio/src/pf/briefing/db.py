@@ -18,7 +18,7 @@ from pathlib import Path
 from pf.settings import DATA_DIR
 
 DB_PATH = DATA_DIR / "briefing" / "briefing.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2   # 2: requests (관리 화면 → 배치 컨테이너 대기열)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -83,6 +83,19 @@ CREATE TABLE IF NOT EXISTS runs (
     ok INTEGER,
     info_json TEXT NOT NULL DEFAULT '{}'
 );
+-- 관리 화면의 '다시 생성' 요청. 생성은 몇 분 걸리고 Ollama를 쓰므로 화면(market-app)에서 돌리지 않고
+-- 배치 컨테이너(market-jobs 스케줄러)가 1분마다 집어 차례로 처리한다.
+CREATE TABLE IF NOT EXISTS requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action TEXT NOT NULL CHECK (action IN ('generate')),
+    kind TEXT NOT NULL CHECK (kind IN ('ai', 'stock')),
+    period_end TEXT NOT NULL,            -- 만들 주의 마지막 날 (YYYY-MM-DD)
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+    requested_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    info_json TEXT NOT NULL DEFAULT '{}'
+);
 """
 
 
@@ -105,7 +118,7 @@ def connect(path: Path | None = None, readonly: bool = False) -> sqlite3.Connect
     con.execute("PRAGMA busy_timeout = 10000")
     if not readonly:
         con.executescript(SCHEMA)
-        con.execute("INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+        con.execute("INSERT OR REPLACE INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
         con.commit()
     return con
 
@@ -204,7 +217,9 @@ def list_reports(con, *, kind: str | None = None, year: int | None = None, month
                  include_deleted: bool = False) -> list[dict]:
     """목록 (본문 제외). 연·월은 기간 끝(period_end) 기준."""
     q, args = "SELECT id, kind, iso_year, iso_week, period_start, period_end, title, summary, origin, status, model, " \
-              "created_at, deleted_at FROM reports WHERE 1=1", []
+              "created_at, deleted_at, source_file, " \
+              "(SELECT COUNT(*) FROM report_articles ra WHERE ra.report_id = reports.id) AS n_articles " \
+              "FROM reports WHERE 1=1", []
     if not include_deleted:
         q += " AND deleted_at IS NULL"
     if kind:
@@ -242,6 +257,19 @@ def keyword_trend(con, kind: str, year: int | None = None) -> list[dict]:
         args.append(f"{year:04d}")
     q += " GROUP BY 1,2 ORDER BY 1,2"
     return [dict(r) for r in con.execute(q, args)]
+
+
+def any_report(con, kind: str, iso_year: int, iso_week: int):
+    """삭제 표시 포함 — 사용자가 일부러 지운 주를 스케줄러가 다시 만들지 않게."""
+    return con.execute("SELECT id FROM reports WHERE kind=? AND iso_year=? AND iso_week=? LIMIT 1",
+                       (kind, iso_year, iso_week)).fetchone()
+
+
+def purge_due(deleted_at: str | None, days: int = 30) -> str | None:
+    """삭제 표시 → 완전 삭제 예정일 (YYYY-MM-DD)."""
+    if not deleted_at:
+        return None
+    return (datetime.fromisoformat(deleted_at) + timedelta(days=days)).date().isoformat()
 
 
 def soft_delete(con, rid: int) -> bool:
@@ -286,3 +314,69 @@ def log_run(con, kind: str, started_at: str, ok: bool, info: dict) -> None:
 def last_runs(con, n: int = 10) -> list[dict]:
     return [{**dict(r), "info": json.loads(r["info_json"])} for r in con.execute(
         "SELECT * FROM runs ORDER BY id DESC LIMIT ?", (n,))]
+
+
+# ── 다시 생성 대기열 ────────────────────────────────────────────────
+
+def enqueue(con, kind: str, period_end: str) -> int | None:
+    """요청 추가. 같은 종류·주가 이미 대기·진행 중이면 None (두 번 눌러도 한 번만)."""
+    date.fromisoformat(period_end)
+    if con.execute("SELECT 1 FROM requests WHERE kind=? AND period_end=? AND status IN ('queued','running')",
+                   (kind, period_end)).fetchone():
+        return None
+    return con.execute("INSERT INTO requests (action, kind, period_end, requested_at) VALUES ('generate',?,?,?)",
+                       (kind, period_end, _now())).lastrowid
+
+
+def claim_request(con) -> dict | None:
+    """가장 오래된 대기 요청을 진행 중으로 바꾸고 돌려준다."""
+    r = con.execute("SELECT * FROM requests WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+    if r is None:
+        return None
+    con.execute("UPDATE requests SET status='running', started_at=? WHERE id=? AND status='queued'", (_now(), r["id"]))
+    return dict(r)
+
+
+def finish_request(con, req_id: int, ok: bool, info: dict) -> None:
+    con.execute("UPDATE requests SET status=?, finished_at=?, info_json=? WHERE id=?",
+                ("done" if ok else "failed", _now(), json.dumps(info, ensure_ascii=False, default=str), req_id))
+
+
+def cancel_request(con, req_id: int) -> bool:
+    return con.execute("UPDATE requests SET status='cancelled', finished_at=? WHERE id=? AND status='queued'",
+                       (_now(), req_id)).rowcount > 0
+
+
+def fail_stale_requests(con) -> int:
+    """스케줄러 시작 시: 진행 중으로 남은 요청(컨테이너 재시작으로 끊김)을 실패로 정리."""
+    return con.execute("UPDATE requests SET status='failed', finished_at=?, info_json=? WHERE status='running'",
+                       (_now(), json.dumps({"error": "처리 중 배치 컨테이너가 다시 시작됨 — 다시 요청하세요"},
+                                           ensure_ascii=False))).rowcount
+
+
+def has_queued(path: Path | None = None) -> bool:
+    """스케줄러가 1분마다 부르는 가벼운 확인 (DB가 없으면 False)."""
+    try:
+        con = connect(path, readonly=True)
+    except FileNotFoundError:
+        return False
+    try:
+        return con.execute("SELECT 1 FROM requests WHERE status='queued' LIMIT 1").fetchone() is not None
+    except sqlite3.OperationalError:  # 이전 스키마 (requests 없음)
+        return False
+    finally:
+        con.close()
+
+
+def list_requests(con, n: int = 30) -> list[dict]:
+    return [{**dict(r), "info": json.loads(r["info_json"] or "{}")} for r in con.execute(
+        "SELECT * FROM requests ORDER BY id DESC LIMIT ?", (n,))]
+
+
+def stats(con) -> dict:
+    one = lambda q: con.execute(q).fetchone()[0]  # noqa: E731
+    return {"live": one("SELECT COUNT(*) FROM reports WHERE deleted_at IS NULL"),
+            "deleted": one("SELECT COUNT(*) FROM reports WHERE deleted_at IS NOT NULL"),
+            "imported": one("SELECT COUNT(*) FROM reports WHERE deleted_at IS NULL AND origin='import'"),
+            "articles": one("SELECT COUNT(*) FROM articles"),
+            "queued": one("SELECT COUNT(*) FROM requests WHERE status IN ('queued','running')")}

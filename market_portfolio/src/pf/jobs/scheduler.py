@@ -3,6 +3,7 @@
   PF_DAILY_AT=07:15   매일 배치 시각 (기본 07:15)
   PF_TZ=Asia/Seoul    시간대 (미국 장 마감 = 한국 06:00, 서머타임 05:00)
   주간 동향(F22)       config/briefing.yaml schedule (기본 토요일 08:00) — PF_WEEKLY=0이면 끔
+  PF_QUEUE_POLL=60    관리 화면 '다시 생성' 요청 확인 간격(초)
 
 - 컨테이너 시작 시 오늘 배치 기록이 없거나, 마지막 배치 이후 코드·설정이 바뀌었으면 바로 한 번 실행한다
   (재부팅·재배포 후 빈 화면 방지).
@@ -20,6 +21,7 @@ from zoneinfo import ZoneInfo
 from pf.jobs.run import code_hash, daily, last_status
 
 CHUNK = 300
+POLL = int(os.environ.get("PF_QUEUE_POLL", "60"))  # 관리 화면 '다시 생성' 대기열 확인 간격(초)
 DAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
 
@@ -65,8 +67,12 @@ def weekly_cfg() -> tuple[str, str] | None:
         return None
 
 
-def weekly_due(now: datetime, weekday: str, at: str, db_path=None) -> bool:
-    """가장 최근 주간 실행 시각이 지났는데 그 주 리포트(두 종류 중 하나라도)가 없으면 True — 재부팅으로 놓친 주를 채운다."""
+def weekly_due(now: datetime, weekday: str, at: str, db_path=None) -> list[str]:
+    """가장 최근 주간 실행 시각의 리포트가 없는 종류 — 재부팅으로 놓친 주를 채운다.
+
+    삭제 표시된 리포트도 '있음'으로 본다: 관리 화면에서 일부러 지운 주를 다시 만들지 않게.
+    있는 종류는 다시 만들지 않는다(빈 목록이면 할 일 없음).
+    """
     from pf.briefing import db as bdb
     from pf.briefing.generate import report_period
 
@@ -76,21 +82,49 @@ def weekly_due(now: datetime, weekday: str, at: str, db_path=None) -> bool:
     try:
         con = bdb.connect(db_path, readonly=True)
     except FileNotFoundError:
-        return True
+        return ["ai", "stock"]
     try:
-        return any(bdb.live_report(con, k, y, w) is None for k in ("ai", "stock"))
+        return [k for k in ("ai", "stock") if bdb.any_report(con, k, y, w) is None]
     finally:
         con.close()
 
 
-def run_weekly(now: datetime) -> None:
+def run_weekly(now: datetime, kinds=("ai", "stock")) -> None:
     from pf.briefing.generate import generate_week
     from pf.jobs.run import briefing_line
 
     try:
-        log(briefing_line(generate_week(now.date())))
+        log(briefing_line(generate_week(now.date(), kinds=tuple(kinds))))
     except Exception as e:  # 주간 동향 실패가 매일 배치를 멈추지 않게
         log(f"[briefing] 실패: {type(e).__name__}: {e}")
+
+
+def process_queue(db_path=None, max_n: int = 10) -> int:
+    """관리 화면에서 쌓인 '다시 생성' 요청을 차례로 처리. 처리한 수. 실패해도 다음 요청·배치는 계속."""
+    from datetime import date
+
+    from pf.briefing import db as bdb
+    from pf.briefing.generate import regenerate
+
+    if not bdb.has_queued(db_path):
+        return 0
+    n = 0
+    while n < max_n:
+        with bdb.session(db_path) as con:
+            req = bdb.claim_request(con)
+        if req is None:
+            break
+        n += 1
+        log(f"[briefing] 요청 #{req['id']} {req['kind']} ~{req['period_end']} 생성 시작")
+        try:
+            res = regenerate(req["kind"], date.fromisoformat(req["period_end"]), db_path=db_path)
+            ok, info = bool(res.get("ok")), res
+        except Exception as e:
+            ok, info = False, {"error": f"{type(e).__name__}: {e}"[:300]}
+        with bdb.session(db_path) as con:
+            bdb.finish_request(con, req["id"], ok, info)
+        log(f"[briefing] 요청 #{req['id']} {'완료' if ok else '실패'} " + str(info.get("error") or info.get("status", "")))
+    return n
 
 
 TZ = ZoneInfo(os.environ.get("PF_TZ", "Asia/Seoul"))
@@ -119,6 +153,14 @@ def main() -> int:
     if reason := start_reason(datetime.now(tz), at):
         log(f"{reason} → 지금 실행")
         daily()
+    try:
+        from pf.briefing import db as bdb
+
+        with bdb.session() as con:
+            if k := bdb.fail_stale_requests(con):
+                log(f"[briefing] 끊긴 요청 {k}건 실패 처리")
+    except Exception as e:
+        log(f"[briefing] 대기열 정리 실패: {type(e).__name__}: {e}")
     tried_slot = None  # 이번 회차는 (성공·실패와 무관하게) 한 번만 시도 — 실패가 반복돼도 매 루프 재시도하지 않게
 
     def maybe_weekly():
@@ -127,11 +169,18 @@ def main() -> int:
             return
         now = datetime.now(tz)
         slot = last_weekly_slot(now, *wk)
-        if slot != tried_slot and weekly_due(now, *wk):
+        if slot != tried_slot and (missing := weekly_due(now, *wk)):
             tried_slot = slot
-            log("이번 회차 주간 동향 없음 → 지금 생성")
-            run_weekly(now)
+            log(f"이번 회차 주간 동향 없음({', '.join(missing)}) → 지금 생성")
+            run_weekly(now, missing)
 
+    def queue():
+        try:
+            process_queue()
+        except Exception as e:  # 대기열 문제가 매일 배치를 멈추지 않게
+            log(f"[briefing] 대기열 처리 실패: {type(e).__name__}: {e}")
+
+    queue()
     maybe_weekly()  # 재부팅·매일 배치가 길어져 주간 시각을 지나친 경우도 여기서 채운다
     while True:
         now = datetime.now(tz)
@@ -140,7 +189,8 @@ def main() -> int:
         target, job = (t_week, "weekly") if t_week and t_week < t_daily else (t_daily, "daily")
         log(f"다음 실행 {target.isoformat(timespec='minutes')} ({'주간 동향' if job == 'weekly' else '매일 배치'})")
         while (left := (target - datetime.now(tz)).total_seconds()) > 0:
-            time.sleep(min(left, CHUNK))
+            time.sleep(min(left, CHUNK, POLL))
+            queue()
         if job == "daily":
             daily()
         maybe_weekly()

@@ -78,9 +78,9 @@ with c1:
 kind = st.session_state["bf_kind"]
 arch = _archive(None if kind == "all" else kind)
 if not arch["years"]:
-    st.info("아직 저장된 주간 리포트가 없습니다. 첫 리포트는 다음 토요일 08:00 배치 뒤에 보입니다. 지금 만들려면:")
-    st.code("docker compose exec market-app python -m pf.jobs.run briefing", language="bash")
-    st.caption("과거 스킬 리포트(HTML·DOCX·MD)를 옮기려면: `python -m pf.jobs.run briefing-import <폴더> --dry-run` → 확인 뒤 `--dry-run` 없이")
+    st.info("아직 저장된 주간 리포트가 없습니다. 첫 리포트는 다음 토요일 08:00 배치 뒤에 보입니다. "
+            "지금 만들거나 과거 스킬 리포트(HTML·DOCX·MD)를 올리려면 위 **관리** 탭에서 하세요.")
+    st.page_link("views/admin.py", label="관리 화면으로 →")
     st.caption(f"DB: {DB_PATH}")
     st.stop()
 

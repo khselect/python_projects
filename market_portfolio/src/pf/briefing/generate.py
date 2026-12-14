@@ -446,6 +446,35 @@ def generate(kind: str, end: date, *, cfg: dict | None = None, source=None, fetc
     return {"kind": kind, "period": f"{rep['period_start']} ~ {rep['period_end']}", **info}
 
 
+def regenerate(kind: str, end: date, *, db_path=None, **kw) -> dict:
+    """관리 화면 '다시 생성' 처리. 같은 주 기존 리포트는 완전히 지우지 않고 삭제 표시로 옮긴 뒤 새로 만든다.
+
+    새 리포트가 기사 0건이면(RSS는 최근 기사만 주므로 오래된 주에서 흔함) 새 것을 지우고 기존 것을 되살린다
+    — 다시 생성이 멀쩡한 리포트를 빈 리포트로 바꾸지 않게. 기존 것은 관리 화면에서 복구할 수도 있다.
+    """
+    y, w = db.week_of(end)
+    with db.session(db_path) as con:
+        old = db.live_report(con, kind, y, w)
+        if old is not None:
+            db.soft_delete(con, old["id"])
+    old_id = old["id"] if old is not None else None
+    try:
+        res = generate(kind, end, db_path=db_path, replace=False, **kw)
+    except Exception:
+        if old_id:
+            with db.session(db_path) as con:
+                db.restore(con, old_id)
+        raise
+    if old_id and not res.get("n_articles"):
+        with db.session(db_path) as con:
+            if res.get("report_id"):
+                db.hard_delete(con, res["report_id"])
+            db.restore(con, old_id)
+        return {**res, "ok": False, "report_id": old_id, "kept_old": True,
+                "error": "수집 기사 없음 — 기존 리포트를 그대로 둠 (RSS는 최근 1~2주 기사만 제공)"}
+    return {**res, "ok": res.get("report_id") is not None, "replaced": old_id}
+
+
 def generate_week(run_day: date | None = None, kinds=("ai", "stock"), **kw) -> dict:
     """주간 배치: 두 리포트 + 오래된 삭제 항목 정리. 하나가 실패해도 다른 것은 진행."""
     cfg = kw.pop("cfg", None) or config()
