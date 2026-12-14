@@ -84,7 +84,8 @@ class OllamaClient:
         return True, "ok"
 
     def chat(self, system: str, user: str, *, num_predict: int = 400, temperature: float = 0.2,
-             keep_alive: str | int = "5m", num_ctx: int = 4096, fmt: str | None = None) -> Reply:
+             keep_alive: str | int = "5m", num_ctx: int = 4096, fmt: str | None = None,
+             repeat_penalty: float | None = None) -> Reply:
         t0 = time.perf_counter()
         think = is_thinking_model(self.model)
         payload = {
@@ -96,6 +97,8 @@ class OllamaClient:
             "keep_alive": keep_alive,
             "options": {"temperature": temperature, "num_predict": num_predict, "num_ctx": num_ctx},
         }
+        if repeat_penalty:
+            payload["options"]["repeat_penalty"] = repeat_penalty  # 같은 말 반복 억제 (Ollama 'token repeat limit' 중단 대비)
         if fmt:
             payload["format"] = fmt  # "json": Ollama가 JSON 문법으로만 출력 (주간 동향 F22)
         if think:

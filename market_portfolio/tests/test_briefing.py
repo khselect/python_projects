@@ -79,6 +79,22 @@ def test_select_articles_balances_sources():
     assert len(sel) == 4 and "B" in {a.source for a in sel}
 
 
+def test_select_articles_spreads_days_and_prefers_keywords():
+    # 마지막 날 기사가 많아도 앞 요일이 빠지지 않고, 추적 키워드에 걸린 기사가 먼저 (2026-11 보충 점검)
+    late = [Article(f"f{i}", f"generic essay {i}", f"S{i}", "2026-11-06T10:00:00") for i in range(30)]
+    early = [Article(f"m{i}", f"Nvidia chip news {i}", f"M{i}", f"2026-11-0{2 + i % 3}T10:00:00") for i in range(6)]
+    sel = analyze.select_articles(late + early, 8, {"반도체": ["nvidia"]})
+    assert len(sel) == 8
+    assert sum(a.url.startswith("m") for a in sel) == 6           # 키워드 기사 전부 먼저
+    assert {a.published_at[:10] for a in sel} >= {"2026-11-02", "2026-11-03", "2026-11-04", "2026-11-06"}
+
+
+def test_emerging_skips_query_words():
+    arts = [Article(f"u{i}", "Nasdaq Falls as Artificial Intelligence Fears Hit Wall Street", f"S{i}", "2026-11-06")
+            for i in range(3)]
+    assert analyze.emerging_terms(arts, {}) == []
+
+
 def test_weekly_change_and_market_numbers():
     idx = pd.bdate_range("2026-11-30", "2026-12-11")
     px = pd.DataFrame({"^GSPC": range(100, 100 + len(idx)), "XLK": 50.0, "AAA": [10.0] * 5 + [12.0] * 5,
@@ -190,6 +206,25 @@ def test_llm_failure_falls_back_to_template(dbp, monkeypatch):
     assert len(rep["meta"]["attempts"]) == 2                     # 1회 재시도
     trends = next(s for s in rep["sections"] if s["type"] == "trends")
     assert trends["origin"] == "template" and trends["body"]
+
+
+class RepeatLLM(BadLLM):
+    def __init__(self):
+        self.calls = []
+
+    def chat(self, *a, **k):
+        from pf.ai.client import LLMError
+        self.calls.append(k)
+        raise LLMError('Ollama HTTP 500: {"error":"prediction aborted, token repeat limit reached"}')
+
+
+def test_repeat_abort_retries_with_stronger_penalty(dbp, monkeypatch):
+    llm = RepeatLLM()
+    monkeypatch.setattr(generate, "get_client", lambda *a, **k: llm)
+    r = generate.generate("ai", date(2026, 12, 11), db_path=dbp)
+    assert r["status"] == "template" and len(llm.calls) == 2
+    assert llm.calls[0]["repeat_penalty"] == 1.1
+    assert llm.calls[1]["repeat_penalty"] >= 1.2 and llm.calls[1]["temperature"] >= 0.5
 
 
 def test_soft_delete_restore_purge(dbp):

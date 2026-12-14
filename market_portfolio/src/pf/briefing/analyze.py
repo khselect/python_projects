@@ -26,6 +26,12 @@ _STOP = {
     # 요약·뉴스레터형 제목의 상투어 (2026 리허설에서 '신규 키워드'로 잘못 잡힘)
     "News", "Digest", "Weekly", "Daily", "Roundup", "Recap", "Update", "Updates", "Wrap", "Review", "Insights",
     "Highlights", "Latest", "Last", "Month", "Year", "Weeks", "Stories", "Briefing", "Newsletter",
+    # 보충 생성 검색어·지수 이름·헤드라인 동사 (2026-11 점검에서 '신규'로 잘못 잡힘)
+    "Artificial", "Intelligence", "Nasdaq", "Dow", "Jones", "Wall", "Street", "S&P", "Index", "Indexes", "Futures",
+    "Points", "Shares", "Falls", "Fall", "Rises", "Rise", "Jumps", "Slides", "Slips", "Sinks", "Surges", "Gains",
+    "Drops", "Rally", "Rallies", "Rebound", "Rebounds", "Tumbles", "Climbs", "Ends", "Closes", "Open", "Opens",
+    "Higher", "Lower", "Fears", "Hit", "Hits", "Weighs", "Lifts", "Sees", "Gets", "Set", "Sets", "Launches", "Launch", "Unveils", "Announces", "Resigns", "Next", "Board", "Super",
+    "Big", "First", "Future", "Global", "World", "Why", "Could", "Should", "Amid", "Ahead", "Than", "About",
     *(m for m in ("January February March April May June July August September October November December "
                   "Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec Monday Tuesday Wednesday Thursday Friday "
                   "Saturday Sunday").split()),
@@ -68,21 +74,44 @@ def tag_sectors(articles: list[Article], sectors: dict[str, list[str]]) -> dict[
             for name, al in sectors.items()}
 
 
-def select_articles(articles: list[Article], max_n: int = 40) -> list[Article]:
-    """최근순을 유지하되 한 출처가 몰리지 않게 출처별로 번갈아 뽑는다."""
-    by_src: dict[str, list[Article]] = defaultdict(list)
-    for a in sorted(articles, key=lambda a: a.published_at or "", reverse=True):
-        by_src[a.source].append(a)
-    out, queues = [], list(by_src.values())
-    while queues and len(out) < max_n:
-        nxt = []
-        for q in queues:
-            if len(out) >= max_n:
-                break
-            out.append(q.pop(0))
-            if q:
-                nxt.append(q)
-        queues = nxt
+def select_articles(articles: list[Article], max_n: int = 40,
+                    keywords: dict[str, list[str]] | None = None) -> list[Article]:
+    """근거 기사 고르기: 날짜를 번갈아(한 요일 쏠림 방지) · 추적 키워드에 걸린 기사 먼저 · 한 출처 몰림 제한.
+
+    최근순만 쓰면 기사가 많은 주(보충 생성의 검색 결과)는 마지막 날 기사로만 채워진다 (2026-11 점검).
+    """
+    al = [[x.lower() for x in v] for v in (keywords or {}).values()]
+
+    def score(a: Article) -> int:
+        t = _text(a)
+        return sum(any(x in t for x in g) for g in al)
+
+    scored = [(score(a), a) for a in articles]
+    tiers = [[a for s, a in scored if s > 0], [a for s, a in scored if s == 0]] if al else [articles]
+    n_src = len({a.source for a in articles}) or 1
+    cap = max(2, -(-max_n // n_src))
+    out: list[Article] = []
+    used: dict[str, int] = defaultdict(int)
+    sc = {id(a): s for s, a in scored}
+    for tier in tiers:
+        by_day: dict[str, list[Article]] = defaultdict(list)
+        for a in sorted(tier, key=lambda a: (sc.get(id(a), 0), a.published_at or ""), reverse=True):
+            by_day[(a.published_at or "")[:10]].append(a)
+        days = [by_day[d] for d in sorted(by_day, reverse=True)]
+        while len(out) < max_n and any(days):
+            added = False
+            for q in days:
+                if len(out) >= max_n:
+                    break
+                j = next((k for k, a in enumerate(q) if used[a.source] < cap), None)
+                if j is None:
+                    continue
+                a = q.pop(j)
+                out.append(a)
+                used[a.source] += 1
+                added = True
+            if not added:
+                cap += 1  # 남은 기사가 모두 상한에 걸린 출처뿐이면 조금 푼다
     return sorted(out, key=lambda a: a.published_at or "", reverse=True)
 
 

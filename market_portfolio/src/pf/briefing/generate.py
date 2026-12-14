@@ -107,7 +107,7 @@ def build_context(kind: str, end: date, cfg: dict | None = None, *, source=None,
     start = end - timedelta(days=lb - 1)
     s_dt, e_dt = collect.period(end, lb)
     fr = collect.gather(kind, cfg, s_dt, e_dt, fetcher=fetcher)
-    arts = analyze.select_articles(fr.articles, cfg.get("limits", {}).get("max_articles", 40))
+    arts = analyze.select_articles(fr.articles, cfg.get("limits", {}).get("max_articles", 40), kc.get("keywords", {}))
     ctx = Context(
         kind=kind, title=kc["title"], start=start, end=end, articles=arts,
         keywords=analyze.count_keywords(arts, kc.get("keywords", {})),
@@ -329,6 +329,7 @@ def ask_llm(ctx: Context, ev: str, cfg: dict) -> tuple[dict, list[dict], str | N
     schema = SCHEMA_AI if ctx.kind == "ai" else SCHEMA_STOCK
     user = f"[근거]\n{ev}\n\n{schema}\n\n위 근거만 사용해 JSON 하나로 답하라."
     attempts, best = [], ({}, [])
+    temp, rp = lc.get("temperature", 0.2), lc.get("repeat_penalty", 1.1)
     for k in range(2):
         t0 = time.perf_counter()
         try:
@@ -336,13 +337,18 @@ def ask_llm(ctx: Context, ev: str, cfg: dict) -> tuple[dict, list[dict], str | N
                 raw, secs = fake_reply(ctx), 0.0
             else:
                 rep = client.chat(SYSTEM, user, num_predict=lc.get("num_predict", 1800),
-                                  temperature=lc.get("temperature", 0.2), num_ctx=lc.get("num_ctx", 12288),
-                                  keep_alive=0, fmt="json")
+                                  temperature=temp, num_ctx=lc.get("num_ctx", 12288),
+                                  keep_alive=0, fmt="json", repeat_penalty=rp)
                 raw, secs = _parse_json(rep.text), rep.seconds
         except (LLMError, ValueError, json.JSONDecodeError) as e:
             attempts.append({"try": k + 1, "error": f"{type(e).__name__}: {e}"[:300],
                              "seconds": round(time.perf_counter() - t0, 1)})
-            user += "\n\n직전 출력이 올바른 JSON이 아니었다. JSON 하나만 출력하라."
+            if "repeat" in str(e).lower():
+                # Ollama가 같은 토큰 반복으로 중단 (2026-11 보충 W45): 반복 억제를 높이고 조금 다르게 다시
+                temp, rp = max(temp, 0.5), max(rp or 1.0, 1.2)
+                user += "\n\n직전 출력이 같은 말을 되풀이하다 끊겼다. 항목마다 짧게, 같은 문장·번호 나열을 반복하지 말고 JSON 하나만 출력하라."
+            else:
+                user += "\n\n직전 출력이 올바른 JSON이 아니었다. JSON 하나만 출력하라."
             continue
         ok, dropped = validate(raw, ctx, ev)
         attempts.append({"try": k + 1, "seconds": secs, "kept": sorted(ok), "dropped": dropped[:20]})
