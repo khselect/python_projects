@@ -15,6 +15,7 @@
   python -m pf.jobs.run briefing-feeds [--kind ai]           RSS 피드 점검 (피드별 기사 수·실패 사유)
   python -m pf.jobs.run briefing-import <폴더|파일> [--replace] [--dry-run]   과거 스킬 리포트(HTML·DOCX·MD) 이관
   python -m pf.jobs.run briefing-backfill --from 2026-01-01 [--to ..] [--kind ai] [--dry-run] [--replace]   지난 주 보충 생성
+  python -m pf.jobs.run briefing-audit --from 2026-11-01 [--to ..] [--kind ai] [--backfill] [--full]   리포트 품질 점검
   python -m pf.jobs.run briefing-queue [--run]               관리 화면 '다시 생성' 대기열 보기 / 지금 처리
   python -m pf.jobs.run briefing-index [--rebuild]          지난 리포트 검색(RAG) 색인 (임베딩 bge-m3)
   python -m pf.jobs.run briefing-search "질문" [--kind ai]   지난 리포트 검색 결과 확인
@@ -279,6 +280,13 @@ def briefing_cmd(a) -> int:
         print("[briefing-backfill] " + " · ".join(f"{k} {v}" for k, v in n.items() if v)
               + ("" if a.dry_run else " — 색인은 배치 컨테이너가 1분 안에 (바로: briefing-index)"))
         return 1 if n["실패"] else 0
+    if a.cmd == "briefing-audit":
+        from pf.briefing import audit
+
+        for line in audit.run(date.fromisoformat(a.frm) if a.frm else None, date.fromisoformat(a.to) if a.to else None,
+                              a.kind, a.id, backfill_only=a.backfill, full=a.full):
+            print(line)
+        return 0
     if a.cmd == "briefing-queue":
         if a.run:
             from pf.jobs.scheduler import process_queue
@@ -433,6 +441,13 @@ def main(argv=None) -> int:
     bb.add_argument("--replace", action="store_true", help="이미 있는 주도 다시 생성 (기존은 삭제 표시로 보관)")
     bb.add_argument("--dry-run", action="store_true", help="기사 수만 확인 (LLM·저장 없음)")
     bb.add_argument("--delay", type=float, help="검색 요청 사이 초 (기본 설정값 1.5)")
+    ba = sub.add_parser("briefing-audit")
+    ba.add_argument("--from", dest="frm", help="기간 끝 날짜 YYYY-MM-DD 이상")
+    ba.add_argument("--to", help="기간 끝 날짜 이하")
+    ba.add_argument("--kind", choices=["ai", "stock"])
+    ba.add_argument("--id", type=int)
+    ba.add_argument("--backfill", action="store_true", help="보충 생성 리포트만")
+    ba.add_argument("--full", action="store_true", help="기사 제목·탈락 사유 더 보기")
     bq = sub.add_parser("briefing-queue")
     bq.add_argument("--run", action="store_true")
     a = ap.parse_args(argv)

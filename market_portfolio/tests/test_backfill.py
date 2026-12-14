@@ -83,3 +83,13 @@ def test_backfill_needs_online_without_fetcher(dbp, monkeypatch):
     monkeypatch.setenv("PF_OFFLINE", "1")
     with pytest.raises(RuntimeError, match="PF_OFFLINE"):
         backfill.run(date(2026, 3, 1), date(2026, 3, 7), ["ai"], db_path=dbp)
+
+
+def test_audit_reports(dbp):
+    from pf.briefing import audit, generate
+
+    generate.generate_week(date(2026, 12, 12), db_path=dbp)
+    lines = audit.run(db_path=dbp, full=True)
+    text = "\n".join(lines)
+    assert "#1 AI 2026-W50" in text and "[요약] 리포트 2건" in text and "기사 제목(앞 12)" in text
+    assert audit.run(date(2027, 1, 1), db_path=dbp) == ["조건에 맞는 리포트 없음 (이관 자료는 점검 대상 아님)"]

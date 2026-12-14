@@ -50,6 +50,7 @@ python -m pf.jobs.run briefing-show [--kind ai] [--id N] # 저장된 리포트 �
 python -m pf.jobs.run briefing-list | briefing-feeds | briefing-import <폴더> [--replace] [--dry-run]
 python -m pf.jobs.run briefing-queue [--run]            # 관리 화면 '다시 생성' 대기열 보기 / 지금 처리
 python -m pf.jobs.run briefing-backfill --from 2026-01-01 [--to ..] [--kind ai] [--dry-run] [--replace]   # 지난 주 보충 생성 (Google News 검색)
+python -m pf.jobs.run briefing-audit --from 2026-11-01 [--to ..] [--kind ai] [--backfill] [--full]   # 리포트 품질 점검 (Claude에는 이 출력만)
 python -m pf.jobs.run briefing-index [--rebuild]       # 지난 리포트 RAG 색인 (보통은 스케줄러가 1분마다)
 python -m pf.jobs.run briefing-search "3월 MCP" [--kind ai] [-k 6]   # 검색 결과 확인
 ```
