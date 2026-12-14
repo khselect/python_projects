@@ -188,13 +188,31 @@ def _refs(v) -> list[int]:
         return []
 
 
+def _direction_issues(text: str, ctx: Context) -> list[str]:
+    """지수가 모두 같은 방향인데 '혼조'라고 쓰면 탈락 (2026-11 보충 점검: 모두 하락·모두 상승 주에 '혼조세')."""
+    if ctx.kind != "stock" or not ctx.market or "혼조" not in (text or ""):
+        return []
+    chg = [r["chg_pct"] for r in ctx.market.get("indices", []) if r.get("id") != "VIX" and r.get("chg_pct") is not None]
+    if chg and (all(c > 0 for c in chg) or all(c < 0 for c in chg)):
+        return ["지수가 모두 " + ("상승" if chg[0] > 0 else "하락") + "인데 '혼조'"]
+    return []
+
+
+def _match_name(nm, allowed: set[str]):
+    """낱말 순서만 다른 이름은 목록 이름으로 ('AI 에이전트' → '에이전트 AI')."""
+    if not isinstance(nm, str) or nm in allowed:
+        return nm
+    key = sorted(nm.lower().replace("·", " ").split())
+    return next((a for a in allowed if sorted(a.lower().replace("·", " ").split()) == key), nm)
+
+
 def validate(raw: dict, ctx: Context, ev: str) -> tuple[dict, list[str]]:
     """통과한 항목만 남긴 결과와 탈락 사유 목록."""
     ok: dict = {}
     dropped: list[str] = []
     valid = ctx.refs
     s = raw.get("summary")
-    if isinstance(s, str) and not (iss := item_issues(s, None, ev, valid, need_refs=False)):
+    if isinstance(s, str) and not (iss := item_issues(s, None, ev, valid, need_refs=False) + _direction_issues(s, ctx)):
         ok["summary"] = s.strip()
     else:
         dropped.append(f"summary: {iss if isinstance(s, str) else '없음'}")
@@ -204,11 +222,13 @@ def validate(raw: dict, ctx: Context, ev: str) -> tuple[dict, list[str]]:
         for j, it in enumerate(items if isinstance(items, list) else []):
             if not isinstance(it, dict):
                 continue
-            nm = it.get(name_field) if name_field else None
+            nm = _match_name(it.get(name_field), allowed) if name_field and allowed is not None else (
+                it.get(name_field) if name_field else None)
             if name_field and allowed is not None and nm not in allowed:
                 dropped.append(f"{key}[{j}]: 목록에 없는 이름 {nm!r}")
                 continue
-            iss = item_issues(it.get(text_field, ""), it.get("refs"), ev, valid)
+            iss = item_issues(it.get(text_field, ""), it.get("refs"), ev, valid) + _direction_issues(
+                it.get(text_field, ""), ctx)
             if title_field:
                 iss += [f"제목 {x}" for x in guard.check(it.get(title_field, "") or "", ev) if not x.startswith("너무")]
                 if not (it.get(title_field) or "").strip():

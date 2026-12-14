@@ -430,3 +430,20 @@ def test_fake_summary_without_tracked_keyword():
                            sectors={}, feeds={})
     s = generate.fake_reply(ctx)["summary"]
     assert "  " not in s and "Quarterly roundup" in s
+
+
+def test_mixed_word_rejected_when_indices_same_direction():
+    # 2026-11 보충 점검: 지수가 모두 하락한 주의 요약에 '혼조세'
+    ctx = generate.Context(kind="stock", title="t", start=date(2026, 11, 2), end=date(2026, 11, 6), articles=[],
+                           keywords=[], emerging=[], sectors={}, feeds={},
+                           market={"indices": [{"id": "SPX", "chg_pct": -2.7}, {"id": "IXIC", "chg_pct": -3.4},
+                                               {"id": "VIX", "chg_pct": 32.0}]})
+    assert generate._direction_issues("이번 주 증시는 혼조세를 보였습니다.", ctx)
+    assert not generate._direction_issues("이번 주 증시는 하락했습니다.", ctx)
+    ctx.market["indices"][0]["chg_pct"] = 0.5
+    assert not generate._direction_issues("혼조세", ctx)
+
+
+def test_match_name_ignores_word_order():
+    assert generate._match_name("AI 에이전트", {"에이전트 AI", "MCP"}) == "에이전트 AI"
+    assert generate._match_name("BIDU", {"NVDA"}) == "BIDU"

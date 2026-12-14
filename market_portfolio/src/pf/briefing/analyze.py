@@ -32,6 +32,8 @@ _STOP = {
     "Drops", "Rally", "Rallies", "Rebound", "Rebounds", "Tumbles", "Climbs", "Ends", "Closes", "Open", "Opens",
     "Higher", "Lower", "Fears", "Hit", "Hits", "Weighs", "Lifts", "Sees", "Gets", "Set", "Sets", "Launches", "Launch", "Unveils", "Announces", "Resigns", "Next", "Board", "Super",
     "Big", "First", "Future", "Global", "World", "Why", "Could", "Should", "Amid", "Ahead", "Than", "About",
+    "Data", "Center", "Centers", "Model", "Models", "Chips", "Chip", "Computing", "Generative", "Agent", "Build",
+    "Building", "Focus", "Buy", "Sell", "Rate", "Rates", "Tech", "Yields", "Yield", "Earnings", "Price", "Prices",
     *(m for m in ("January February March April May June July August September October November December "
                   "Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec Monday Tuesday Wednesday Thursday Friday "
                   "Saturday Sunday").split()),
