@@ -99,5 +99,14 @@ def load_overview() -> dict:
     return _read("overview.yaml")
 
 
+def load_briefing() -> dict:
+    """VI. 주간 동향 (F22) 수집·키워드·스케줄 구성."""
+    cfg = _read("briefing.yaml")
+    for kind in ("ai", "stock"):
+        if kind not in cfg.get("kinds", {}):
+            raise ValueError(f"briefing.yaml kinds.{kind} 없음")
+    return cfg
+
+
 def load_glossary() -> dict:
     return _read("glossary.yaml")

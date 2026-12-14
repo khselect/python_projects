@@ -84,7 +84,7 @@ class OllamaClient:
         return True, "ok"
 
     def chat(self, system: str, user: str, *, num_predict: int = 400, temperature: float = 0.2,
-             keep_alive: str | int = "5m", num_ctx: int = 4096) -> Reply:
+             keep_alive: str | int = "5m", num_ctx: int = 4096, fmt: str | None = None) -> Reply:
         t0 = time.perf_counter()
         think = is_thinking_model(self.model)
         payload = {
@@ -96,6 +96,8 @@ class OllamaClient:
             "keep_alive": keep_alive,
             "options": {"temperature": temperature, "num_predict": num_predict, "num_ctx": num_ctx},
         }
+        if fmt:
+            payload["format"] = fmt  # "json": Ollama가 JSON 문법으로만 출력 (주간 동향 F22)
         if think:
             payload["think"] = False  # Ollama 0.9+ 생각 모드 끄기
         try:

@@ -1,0 +1,82 @@
+# VI. 주간 동향 (F22) — 주간 AI 트렌드·주간 증시 리포트 (weekly-ai-trends / weekly-stock-trends 스킬 대체, 12-14)
+# 수집: 공개 RSS만 (유료 API 0). 숫자: 지수·섹터·종목 등락은 시세에서 코드가 계산. 해설: 로컬 Ollama (pf.briefing.generate).
+# 피드는 실패해도 나머지로 진행한다. 점검: python -m pf.jobs.run briefing-feeds
+
+schedule:
+  weekday: SAT          # 미국 금요일 장 마감 뒤 (KST 토요일 오전)
+  at: "08:00"           # 매일 배치(07:15) 끝난 뒤
+  lookback_days: 7
+
+llm:
+  model: gemma3:12b     # 매일 미리 생성과 같은 모델 (끝나면 메모리에서 내림)
+  timeout_s: 300
+  num_predict: 1800
+  num_ctx: 12288
+  temperature: 0.2
+
+limits:
+  max_articles: 40      # 근거에 넣는 기사 수 (최근·출처 다양성 순)
+  summary_chars: 280    # 기사 요약 자르기
+  feed_timeout_s: 15
+  purge_after_days: 30  # 관리 화면에서 삭제한 리포트를 완전히 지우기까지
+
+kinds:
+  ai:
+    title: 주간 AI 트렌드
+    feeds:
+      - {name: TechCrunch AI,      url: "https://techcrunch.com/category/artificial-intelligence/feed/"}
+      - {name: The Verge AI,       url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"}
+      - {name: VentureBeat AI,     url: "https://venturebeat.com/category/ai/feed/"}
+      - {name: MIT Tech Review AI, url: "https://www.technologyreview.com/topic/artificial-intelligence/feed"}
+      - {name: OpenAI News,        url: "https://openai.com/news/rss.xml"}
+      - {name: Google AI Blog,     url: "https://blog.google/technology/ai/rss/"}
+      - {name: Hugging Face Blog,  url: "https://huggingface.co/blog/feed.xml"}
+      - {name: AI타임스,           url: "https://www.aitimes.com/rss/allArticle.xml"}
+    # 추적 키워드: 기사 제목·요약에 별칭이 하나라도 나오면 1건 (대소문자 무시). 월·연 추이의 기준이 되므로 이름은 바꾸지 말고 추가만
+    keywords:
+      에이전트 AI: [agentic, ai agent, agents, 에이전트]
+      MCP: [model context protocol, " mcp"]
+      AI 반도체: [nvidia, gpu, tpu, chip, 반도체, hbm]
+      오픈소스 모델: [open-source, open source, open-weight, 오픈소스, llama, mistral, deepseek, qwen]
+      AI 규제: [regulation, regulator, ai act, lawsuit, 규제, 법안]
+      저작권: [copyright, 저작권, licensing deal]
+      로보틱스·물리 AI: [robot, humanoid, physical ai, 로봇, 휴머노이드]
+      AI 인프라·데이터센터: [data center, datacenter, 데이터센터, compute, power grid]
+      추론 효율: [inference, quantization, 추론, distillation]
+      멀티모달: [multimodal, video generation, image generation, 멀티모달, voice]
+      AI 보안·안전: [safety, security, jailbreak, 안전, 보안, alignment]
+      엔터프라이즈 도입: [enterprise, adoption, 도입, copilot, workflow]
+    sectors:   # 산업별 영향 — 별칭이 나온 기사만 그 산업 근거로 쓴다
+      헬스케어·의료: [health, medical, hospital, drug, clinical, 의료, 병원, 신약]
+      금융·핀테크: [bank, finance, fintech, trading, insurance, 금융, 은행, 보험]
+      교육: [education, school, student, teacher, 교육, 학생]
+      제조·물류: [manufactur, factory, logistics, supply chain, robot, 제조, 물류, 공장]
+      공공·안전·인프라: [government, defense, public sector, infrastructure, railway, energy grid, 공공, 국방, 철도, 인프라]
+  stock:
+    title: 주간 증시 리포트
+    feeds:
+      - {name: CNBC Markets,        url: "https://www.cnbc.com/id/20910258/device/rss/rss.html"}
+      - {name: CNBC Top News,       url: "https://www.cnbc.com/id/100003114/device/rss/rss.html"}
+      - {name: MarketWatch Top,     url: "https://feeds.content.dowjones.io/public/rss/mw_topstories"}
+      - {name: MarketWatch Markets, url: "https://feeds.content.dowjones.io/public/rss/mw_marketpulse"}
+      - {name: Yahoo Finance,       url: "https://finance.yahoo.com/news/rssindex"}
+      - {name: Investing.com,       url: "https://www.investing.com/rss/news_25.rss"}
+    keywords:
+      연준·금리: [fed, fomc, powell, rate cut, rate hike, interest rate, treasury yield, 금리, 연준]
+      물가: [inflation, cpi, pce, 물가, 인플레이션]
+      고용: [jobs report, payroll, unemployment, labor market, 고용]
+      실적: [earnings, revenue, guidance, quarterly results, 실적]
+      AI·빅테크: [nvidia, microsoft, apple, alphabet, amazon, meta, ai spending, 빅테크]
+      관세·무역: [tariff, trade war, export control, 관세, 무역]
+      유가·에너지: [oil, crude, opec, 유가]
+      지정학: [war, sanction, geopolitic, conflict, 지정학]
+      채권·신용: [bond, credit spread, high yield, 채권, 회사채]
+      IPO·M&A: [ipo, merger, acquisition, buyout, 인수]
+    indices:   # 주간 등락은 시세에서 계산 (기사에서 옮기지 않는다)
+      - {id: IXIC, name: 나스닥 종합, symbol: "^IXIC"}
+      - {id: NDX,  name: 나스닥100,  symbol: "^NDX"}
+      - {id: DJI,  name: 다우존스,    symbol: "^DJI"}
+      - {id: SPX,  name: S&P 500,    symbol: "^GSPC"}
+      - {id: VIX,  name: VIX,        symbol: "^VIX"}
+    movers: 5   # 커버리지 50종목 중 주간 상승·하락 상위 N
+    # 섹터는 config/overview.yaml sectors(SPDR ETF)를 그대로 쓴다

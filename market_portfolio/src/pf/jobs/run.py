@@ -9,6 +9,11 @@
   python -m pf.jobs.run show AVGO                            게시 JSON 요약 출력 (digest)
   python -m pf.jobs.run ai [--show semis]                    AI 해설 미리 생성만 (Ollama, 오프라인은 가짜 LLM)
   python -m pf.jobs.run ai-bench --models a,b [--contexts 6] 로컬 모델 비교 (같은 근거·검증, 통과율·시간)
+  python -m pf.jobs.run briefing [--kind ai|stock] [--end YYYY-MM-DD]   VI. 주간 동향 생성 (기본: 지난 7일, 두 종류)
+  python -m pf.jobs.run briefing-show [--kind ai] [--id N]  저장된 리포트 요약 (Claude에는 이것만 보여준다)
+  python -m pf.jobs.run briefing-list [--year 2026] [--month 3] [--deleted]   목록
+  python -m pf.jobs.run briefing-feeds [--kind ai]           RSS 피드 점검 (피드별 기사 수·실패 사유)
+  python -m pf.jobs.run briefing-import <폴더|파일> [--replace] [--dry-run]   과거 스킬 리포트(HTML·DOCX·MD) 이관
 
 컨테이너: docker compose exec market-app python -m pf.jobs.run publish --group semis
 """
@@ -201,6 +206,121 @@ def show_ai(key: str) -> int:
     return 0
 
 
+def briefing_line(res: dict) -> str:
+    parts = []
+    for k, r in res.get("reports", {}).items():
+        if not r.get("ok"):
+            parts.append(f"❌ {k}: {r['error']}")
+            continue
+        p = f"{k} #{r['report_id']} {r['status']} · 기사 {r['n_articles']} · {r['seconds']}s"
+        if r.get("feeds_failed"):
+            p += f" · ⚠️ 피드 실패 {', '.join(r['feeds_failed'])}"
+        if r.get("template_reason"):
+            p += f" · 템플릿 사유 {r['template_reason']}"
+        parts.append(p)
+    tail = f" · 정리 {res['purged']}건" if res.get("purged") else ""
+    return f"[briefing] {res.get('period', '')} — " + " | ".join(parts) + tail
+
+
+def briefing_cmd(a) -> int:
+    from datetime import date as _date
+
+    from pf.briefing import db as bdb
+
+    if a.cmd == "briefing":
+        from pf.briefing.generate import generate, generate_week
+
+        if a.end or a.kind:
+            end = _date.fromisoformat(a.end) if a.end else None
+            if end is None:
+                from pf.briefing.generate import report_period
+
+                end = report_period(datetime.now(timezone.utc).date())[1]
+            res = {"period": "", "reports": {}}
+            for k in ([a.kind] if a.kind else ["ai", "stock"]):
+                try:
+                    r = generate(k, end, replace=not a.no_replace)
+                    res["reports"][k] = {"ok": True, **r}
+                    res["period"] = r["period"]
+                except Exception as e:
+                    res["reports"][k] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        else:
+            res = generate_week()
+        print(briefing_line(res))
+        return 0 if all(r["ok"] for r in res["reports"].values()) else 1
+    if a.cmd == "briefing-import":
+        from pf.briefing.importer import run_import
+
+        rows = run_import(Path(a.path), replace=a.replace, dry_run=a.dry_run)
+        for r in rows:
+            print(f"  {r['result']:4} {r['file']}"
+                  + (f" → {r['kind']} {r['period']} (섹션 {r['sections']}, 링크 {r['links']})" if "kind" in r else "")
+                  + (f" — {r['why']}" if r.get("why") else ""))
+        saved = sum(r["result"] == "저장" for r in rows)
+        print(f"[briefing-import] 파일 {len(rows)}개 · 저장 {saved} · 건너뜀 {sum(r['result'] == '건너뜀' for r in rows)}"
+              f" · 실패 {sum(r['result'] == '실패' for r in rows)}")
+        return 0
+    if a.cmd == "briefing-feeds":
+        from datetime import timedelta
+
+        from pf.briefing import collect
+        from pf.config import load_briefing
+
+        cfg = load_briefing()
+        end = datetime.now(timezone.utc)
+        for k in ([a.kind] if a.kind else ["ai", "stock"]):
+            fr = collect.collect(cfg["kinds"][k]["feeds"], end - timedelta(days=7), end,
+                                 timeout=cfg.get("limits", {}).get("feed_timeout_s", 15))
+            print(f"{k}: 7일 기사 {len(fr.articles)}건")
+            for n, f in fr.feeds.items():
+                print(f"  {'✅' if f['ok'] else '❌'} {n}: {f['n']}건" + (f" — {f['error']}" if f["error"] else ""))
+        return 0
+    try:
+        con = bdb.connect(readonly=True)
+    except FileNotFoundError:
+        print(f"주간 동향 DB 없음 ({bdb.DB_PATH}) — python -m pf.jobs.run briefing 먼저")
+        return 1
+    with con:
+        if a.cmd == "briefing-list":
+            rows = bdb.list_reports(con, year=a.year, month=a.month, include_deleted=a.deleted)
+            for r in rows:
+                print(f"  #{r['id']:<4} {r['kind']:5} {r['period_start']}~{r['period_end']} W{r['iso_week']:02d} "
+                      f"{r['status']:8} {r['origin']:6}" + (" (삭제됨)" if r["deleted_at"] else ""))
+            print(f"[briefing-list] {len(rows)}건")
+            return 0
+        rid = a.id
+        if rid is None:
+            rows = bdb.list_reports(con, kind=a.kind)
+            if not rows:
+                print("리포트 없음")
+                return 1
+            rid = rows[0]["id"]
+        r = bdb.get_report(con, rid)
+    if r is None:
+        print(f"#{rid} 없음")
+        return 1
+    print(f"#{r['id']} {r['title']} · {r['status']} · {r['origin']} · {r['model'] or '—'}")
+    print(f"  요약: {r['summary']}")
+    for s in r["sections"]:
+        b = s["body"]
+        if isinstance(b, list):
+            n = len(b)
+        elif s["type"] == "movers":
+            n = len(b.get("gainers", [])) + len(b.get("losers", []))
+        elif s["type"] == "next_week" and isinstance(b, dict):
+            n = len(b.get("earnings", [])) + len(b.get("items", []))
+        else:
+            n = len(b.get("rows", b.get("paragraphs", b.get("tracked", []))))
+        print(f"  [{s['origin']:8}] {s['type']:10} {s['title']} ({n})")
+    print(f"  기사 {len(r['articles'])}건 · 키워드 상위 " + ", ".join(f"{k['keyword']} {k['n']}" for k in r["keywords"][:5]))
+    m = r["meta"]
+    if m.get("template_reason") or m.get("template_parts"):
+        print(f"  템플릿: {m.get('template_reason') or ''} {m.get('template_parts') or ''}")
+    for at in m.get("attempts", []):
+        print("  시도:", {k: v for k, v in at.items() if k != "dropped"}, ("탈락 " + "; ".join(at.get("dropped", [])[:5])) if at.get("dropped") else "")
+    return 0
+
+
 def last_status() -> dict | None:
     return json.loads(STATUS.read_text(encoding="utf-8")) if STATUS.exists() else None
 
@@ -225,7 +345,27 @@ def main(argv=None) -> int:
     ab.add_argument("--contexts", type=int, default=6, help="비교할 해설 근거 수 (많을수록 오래 걸림)")
     ai = sub.add_parser("ai")
     ai.add_argument("--show", help="해설 1건 출력 (macro, 그룹 id, 종목 코드)")
+    b = sub.add_parser("briefing")
+    b.add_argument("--kind", choices=["ai", "stock"])
+    b.add_argument("--end", help="기간 마지막 날 YYYY-MM-DD (기본: 어제)")
+    b.add_argument("--no-replace", action="store_true", help="같은 주차 리포트가 있으면 건너뜀")
+    bs = sub.add_parser("briefing-show")
+    bs.add_argument("--kind", choices=["ai", "stock"])
+    bs.add_argument("--id", type=int)
+    bl = sub.add_parser("briefing-list")
+    bl.add_argument("--year", type=int)
+    bl.add_argument("--month", type=int)
+    bl.add_argument("--deleted", action="store_true")
+    bf = sub.add_parser("briefing-feeds")
+    bf.add_argument("--kind", choices=["ai", "stock"])
+    bi = sub.add_parser("briefing-import")
+    bi.add_argument("path")
+    bi.add_argument("--replace", action="store_true")
+    bi.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
+
+    if a.cmd.startswith("briefing"):
+        return briefing_cmd(a)
 
     if a.cmd == "ai-bench":
         from pf.ai.bench import report, run
