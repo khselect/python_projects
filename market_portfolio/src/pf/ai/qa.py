@@ -33,7 +33,8 @@ SYSTEM = """너는 market.sielain.com 대시보드의 질문 도우미다. 사�
 5. 확률이나 기대값을 말하면 손실 쪽 숫자(90% 구간 하단 등)가 근거에 있을 때 함께 말한다.
 6. 질문이 특정 그룹·종목을 물으면 [근거]에서 그 그룹·종목의 문장을 써서 답하고, 답에 그 이름을 쓴다.
 7. [근거]·[용어] 같은 표시나 목록을 그대로 복사하지 말고, 질문에 맞는 내용만 골라 문장으로 풀어 쓴다.
-8. 서술형 '~입니다'체, 2~5문장, 제목·목록·마크다운 없이 답한다."""
+8. 서술형 '~입니다'체, 2~5문장, 제목·목록·마크다운 없이 답한다.
+9. '지난 주간 리포트 검색 결과'의 문장을 쓸 때는 문장 앞 [기간]을 함께 말해 어느 주의 일인지 밝힌다."""
 
 FALLBACK = "AI 문장이 검증을 통과하지 못해, 질문과 가장 가까운 근거 문장으로 답합니다: "
 ANSWER_TAIL = ("위 [근거]만 사용해 [질문]에 2~5문장으로 답하라. [화면]·[근거]·[용어] 표시나 '- ' 목록을 옮겨 적지 말고, "
@@ -127,6 +128,21 @@ def route(question: str, page: Digest) -> list[Digest]:
     return out
 
 
+def search_extra(question: str, d: Digest) -> Digest | None:
+    """F22 5단계: 뉴스·시점을 묻거나 VI 화면이면 지난 주간 리포트를 검색해 근거로 (질문할 때만 임베딩 1회)."""
+    from pf.briefing import rag
+
+    if not rag.wants_search(question, d.kind):
+        return None
+    cur = None
+    if d.kind == "briefing" and "-" in d.key:
+        try:
+            cur = int(d.key.rsplit("-", 1)[1])  # 지금 보는 리포트는 이미 화면 근거에 있다
+        except ValueError:
+            cur = None
+    return rag.search_digest(question, d.kind, exclude_report=cur)
+
+
 PAGE_FACTS_WITH_TARGET = 6  # 질문 대상 근거가 따로 있으면 지금 화면 근거는 앞부분만 (근거가 길면 모델이 엉뚱한 줄을 고름)
 
 
@@ -134,10 +150,16 @@ def evidence(d: Digest, question: str, max_chars: int = 3500, extra: list[Digest
     """질문 대상 근거를 먼저, 지금 화면 근거를 뒤에 (길면 화면 근거 끝부분이 잘린다)."""
     terms = related_terms(question)
     blocks = []
-    for x in (extra or []):
+    targets_ = [x for x in (extra or []) if x.kind != "search"]
+    found = [x for x in (extra or []) if x.kind == "search"]  # 지난 리포트 검색(RAG)은 화면 근거 뒤에
+    for x in targets_:
         blocks.append(Digest(x.kind, x.key, x.title, x.asof, x.facts, [], x.sources).text())
-    page_facts = d.facts[:PAGE_FACTS_WITH_TARGET] if extra else d.facts
+    page_facts = d.facts[:PAGE_FACTS_WITH_TARGET] if targets_ else d.facts
+    if found and d.kind == "briefing":
+        page_facts = page_facts[:12]  # VI: 지금 리포트 앞부분 + 지난 리포트 검색 결과가 함께 들어가게
     blocks.append(Digest(d.kind, d.key, d.title, d.asof, page_facts, list(dict.fromkeys(terms + d.terms)), d.sources).text())
+    for x in found:
+        blocks.append(Digest(x.kind, x.key, x.title, x.asof, x.facts, [], []).text())
     text = "\n\n".join(blocks)
     return text if len(text) <= max_chars else text[:max_chars]
 
@@ -309,6 +331,11 @@ def answer(question: str, d: Digest, client, cfg: dict | None = None, gate: Gate
             extra = route(q, d)
         except Exception:
             extra = []
+        try:
+            if sd := search_extra(q, d):
+                extra = [*extra, sd]
+        except Exception:
+            pass
     names = [n for _, _, ns in targets(q) for n in ns]
     ev = evidence(d, q, cfg["evidence_chars"], extra)
     allowed_text = ev + "\n" + q  # 질문에 나온 숫자를 되받아 쓰는 것은 허용

@@ -247,7 +247,11 @@ def template_summary(ctx: Context) -> str:
     srcs = len({a.source for a in ctx.articles})
     if ctx.kind == "stock" and ctx.market:
         idx = ", ".join(f"{r['name']} {_pct(r['chg_pct'])}" for r in ctx.market["indices"] if r["id"] != "VIX")
+        if not ctx.articles:  # 기사 0건 주 — 시세 숫자만 (2026 리허설: '0건(출처 0곳)에서 … 언급 없음입니다' 어색)
+            return f"이번 주 주간 등락은 {idx}입니다. 이번 주는 수집된 기사가 없어 시세로 계산한 숫자만 정리했습니다."
         return f"이번 주 주간 등락은 {idx}입니다. 수집 기사 {len(ctx.articles)}건(출처 {srcs}곳)에서 많이 언급된 주제는 {kw}입니다."
+    if not ctx.articles:
+        return "이번 주는 수집된 기사가 없습니다."
     return f"이번 주 수집 기사 {len(ctx.articles)}건(출처 {srcs}곳)에서 가장 많이 언급된 키워드는 {kw}입니다."
 
 
@@ -275,8 +279,9 @@ def fake_reply(ctx: Context) -> dict:
     def t(i):
         return ctx.articles[i].title
     top = [k for k in ctx.keywords if k["n"]]
-    out = {"summary": f"이번 주는 {', '.join(k['keyword'] for k in top[:3])} 관련 보도가 이어졌습니다. 주요 기사로 '{t(0)}'가 있습니다."
-           if ctx.articles else "이번 주 수집된 기사가 없습니다.",
+    lead = (f"이번 주는 {', '.join(k['keyword'] for k in top[:3])} 관련 보도가 이어졌습니다." if top
+            else "이번 주는 추적 키워드에 해당하는 보도가 적었습니다.")
+    out = {"summary": f"{lead} 주요 기사로 '{t(0)}'가 있습니다." if ctx.articles else "이번 주 수집된 기사가 없습니다.",
            "next_week": []}
     trends = [{"title": k["keyword"], "text": f"'{t(k['idx'][0])}' 등의 보도로 {k['keyword']} 흐름이 이어졌습니다.",
                "refs": [i + 1 for i in k["idx"][:3]]} for k in top[:3]]

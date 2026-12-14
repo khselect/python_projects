@@ -89,6 +89,10 @@ def test_weekly_change_and_market_numbers():
                                [{"id": "XLK", "name": "기술", "symbol": "XLK"}], ["AAA", "BBB"], movers=1)
     assert m["gainers"][0]["ticker"] == "AAA" and m["losers"][0]["ticker"] == "BBB"
     assert m["sectors"][0]["chg_pct"] == 0.0
+    # 모두 오른 주: '하락 상위'는 비어야 한다 (오른 종목을 하락으로 표시하지 않음)
+    up = px.assign(BBB=[10.0] * 5 + [10.5] * 5, CCC=[10.0] * 5 + [10.1] * 5)
+    m2 = analyze.market_numbers(up, date(2026, 12, 5), date(2026, 12, 11), [], [], ["AAA", "BBB", "CCC"], movers=2)
+    assert [r["ticker"] for r in m2["gainers"]] == ["AAA", "BBB"] and m2["losers"] == []
 
 
 def test_next_week_earnings():
@@ -372,3 +376,22 @@ def test_import_uploads(tmp_path, monkeypatch):
     assert [r["result"] for r in res] == ["저장"]
     assert not (tmp_path / "evil").exists()                                      # 경로는 떼고 저장
     assert list((tmp_path / "inbox").rglob("*.exe")) == []
+
+
+def test_emerging_skips_months_and_roundup_words():
+    """2026 리허설: 'September'·'News'·'Digest' 같은 제목 상투어가 신규 키워드로 잡혔다."""
+    arts = [Article(f"https://x/{i}", t, s, "2026-09-10T00:00:00+00:00", "")
+            for i, (t, s) in enumerate([("AI News Digest September: Gemini Robotics update", "a"),
+                                        ("Weekly Roundup September — Gemini Robotics ships", "b")])]
+    em = {e["keyword"] for e in analyze.emerging_terms(arts, {})}
+    assert "Gemini" in em and "Robotics" in em
+    assert not em & {"September", "News", "Digest", "Weekly", "Roundup"}
+
+
+def test_fake_summary_without_tracked_keyword():
+    a = Article("https://x/1", "Quarterly roundup", "S", "2026-09-10T00:00:00+00:00", "")
+    ctx = generate.Context(kind="ai", title="t", start=date(2026, 9, 4), end=date(2026, 9, 10), articles=[a],
+                           keywords=[{"keyword": "MCP", "n": 0, "tracked": True, "idx": []}], emerging=[],
+                           sectors={}, feeds={})
+    s = generate.fake_reply(ctx)["summary"]
+    assert "  " not in s and "Quarterly roundup" in s

@@ -260,7 +260,8 @@ def _qa_section(page_path: str, gid: str, t: str | None) -> None:
             res = answer(q, d, client, cfg, gate)
         if res["mode"] in ("ai", "fallback"):
             st.session_state["qa_used"] = {today: used + 1}
-        routed = res.get("routed") or []
+        routed = [f"지난 리포트 {len(x.split(':', 1)[1].split(','))}건" if x.startswith("search:") else x
+                  for x in res.get("routed") or []]
         page = d.title + (f" + {', '.join(routed)}" if routed else "")  # 질문 대상 근거를 함께 썼으면 표시
         hist.append({"q": q, "page": page, **{k: res.get(k) for k in ("mode", "text", "model", "seconds", "evidence", "issues")}})
         st.session_state["qa_hist"] = hist[-10:]

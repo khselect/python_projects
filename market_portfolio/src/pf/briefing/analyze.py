@@ -23,6 +23,12 @@ _STOP = {
     "Its", "It", "How", "Why", "What", "Who", "New", "Says", "Will", "After", "Into", "Over", "This", "That",
     "Week", "Stocks", "Stock", "Market", "Markets", "AI", "US", "U.S.", "CEO", "Inc", "Corp", "Report", "Here",
     "Your", "Our", "We", "You", "They", "Is", "Be", "Can", "More", "Up", "Down", "Top", "Best", "Day", "Today",
+    # 요약·뉴스레터형 제목의 상투어 (2026 리허설에서 '신규 키워드'로 잘못 잡힘)
+    "News", "Digest", "Weekly", "Daily", "Roundup", "Recap", "Update", "Updates", "Wrap", "Review", "Insights",
+    "Highlights", "Latest", "Last", "Month", "Year", "Weeks", "Stories", "Briefing", "Newsletter",
+    *(m for m in ("January February March April May June July August September October November December "
+                  "Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec Monday Tuesday Wednesday Thursday Friday "
+                  "Saturday Sunday").split()),
 }
 _TOKEN = re.compile(r"\b(?:[A-Z][a-zA-Z0-9]+(?:[-.][A-Za-z0-9]+)*|[a-z]+[A-Z][A-Za-z0-9]*|[A-Za-z]+-?\d[\w.]*)\b")
 
@@ -118,8 +124,9 @@ def market_numbers(prices: pd.DataFrame, start: date, end: date, indices: list[d
         "indices": rows(indices),
         "sectors": sec,
         "sector_rank": [r["id"] for r in ranked],
-        "gainers": tick[:movers],
-        "losers": list(reversed(tick[-movers:])) if len(tick) > movers else [],
+        # 오른 종목만 '상승 상위', 내린 종목만 '하락 상위' — 모두 오른 주에 +0.04%가 '하락 상위'로 나오던 문제 (2026 리허설)
+        "gainers": [r for r in tick if r["chg_pct"] > 0][:movers],
+        "losers": [r for r in reversed(tick) if r["chg_pct"] < 0][:movers],
         "n_tickers": len(tick),
         "asof": max((r["date"] for r in tick + sec if r.get("date")), default=None),
     }

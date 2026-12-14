@@ -15,6 +15,8 @@
   python -m pf.jobs.run briefing-feeds [--kind ai]           RSS 피드 점검 (피드별 기사 수·실패 사유)
   python -m pf.jobs.run briefing-import <폴더|파일> [--replace] [--dry-run]   과거 스킬 리포트(HTML·DOCX·MD) 이관
   python -m pf.jobs.run briefing-queue [--run]               관리 화면 '다시 생성' 대기열 보기 / 지금 처리
+  python -m pf.jobs.run briefing-index [--rebuild]          지난 리포트 검색(RAG) 색인 (임베딩 bge-m3)
+  python -m pf.jobs.run briefing-search "질문" [--kind ai]   지난 리포트 검색 결과 확인
 
 컨테이너: docker compose exec market-app python -m pf.jobs.run publish --group semis
 """
@@ -277,6 +279,30 @@ def briefing_cmd(a) -> int:
                 why = q["info"].get("error") or q["info"].get("status") or ""
                 print(f"  #{q['id']:<4} {q['status']:9} {q['kind']:5} ~{q['period_end']}  요청 {datetime.fromisoformat(q['requested_at']).astimezone(ZoneInfo('Asia/Seoul')):%m-%d %H:%M} KST  {why}")
         return 0
+    if a.cmd == "briefing-index":
+        from pf.briefing import rag
+
+        if a.rebuild:
+            with bdb.session() as con:
+                con.execute("DELETE FROM chunks")
+        total = {"indexed": 0, "chunks": 0}
+        while True:
+            res = rag.index_pending(limit=50)
+            total["indexed"] += res["indexed"]
+            total["chunks"] += res["chunks"]
+            if not res["indexed"] or not res.get("left") and res["indexed"] < 50:
+                break
+        print(f"[briefing-index] 색인 {total['indexed']}건 · 청크 {total['chunks']} · 임베딩 {res['embedder'] or '없음(낱말 검색만)'}"
+              + (f" · {res['note']}" if res.get("note") else ""))
+        return 0
+    if a.cmd == "briefing-search":
+        from pf.briefing import rag
+
+        hits = rag.search(a.query, k=a.k, kind=a.kind)
+        for h in hits:
+            print(f"  #{h.report_id:<4} {h.period_end} {h.kind:5} {h.src:9} {h.score:.4f}  {h.text[:110]}")
+        print(f"[briefing-search] {len(hits)}건")
+        return 0
     if a.cmd == "briefing-feeds":
         from datetime import timedelta
 
@@ -379,6 +405,12 @@ def main(argv=None) -> int:
     bi.add_argument("path")
     bi.add_argument("--replace", action="store_true")
     bi.add_argument("--dry-run", action="store_true")
+    bx = sub.add_parser("briefing-index")
+    bx.add_argument("--rebuild", action="store_true")
+    bsr = sub.add_parser("briefing-search")
+    bsr.add_argument("query")
+    bsr.add_argument("--kind", choices=["ai", "stock"])
+    bsr.add_argument("-k", type=int, default=8)
     bq = sub.add_parser("briefing-queue")
     bq.add_argument("--run", action="store_true")
     a = ap.parse_args(argv)

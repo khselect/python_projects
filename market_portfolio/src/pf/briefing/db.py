@@ -18,7 +18,7 @@ from pathlib import Path
 from pf.settings import DATA_DIR
 
 DB_PATH = DATA_DIR / "briefing" / "briefing.db"
-SCHEMA_VERSION = 2   # 2: requests (관리 화면 → 배치 컨테이너 대기열)
+SCHEMA_VERSION = 3   # 2: requests (관리 화면 → 배치 컨테이너 대기열), 3: chunks·chunk_vecs (RAG)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -97,6 +97,28 @@ CREATE TABLE IF NOT EXISTS requests (
     info_json TEXT NOT NULL DEFAULT '{}'
 );
 """
+
+# RAG (pf.briefing.rag): 리포트 청크와 임베딩. 리포트를 완전히 지우면 함께 지워진다 (ON DELETE CASCADE).
+RAG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    ord INTEGER NOT NULL,
+    src TEXT NOT NULL,                   -- summary | trends | drivers | sectors | indices | movers | keywords | next_week | import | article
+    title TEXT NOT NULL,
+    text TEXT NOT NULL,
+    url TEXT,
+    embed_model TEXT,                    -- 벡터를 만든 모델 (없으면 낱말 검색만)
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunks_report ON chunks (report_id);
+CREATE TABLE IF NOT EXISTS chunk_vecs (
+    chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+    dim INTEGER NOT NULL,
+    vec BLOB NOT NULL                    -- float32, L2 정규화
+);
+"""
+SCHEMA += RAG_SCHEMA
 
 
 def _now() -> str:

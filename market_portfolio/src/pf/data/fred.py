@@ -18,6 +18,7 @@ import pandas as pd
 from pf.settings import offline
 
 API = "https://api.stlouisfed.org/fred/series/observations"
+CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"  # 키 없는 공개 CSV (대체 경로)
 
 SERIES = {
     "DFEDTARU": "연방기금 목표금리 상단",
@@ -71,6 +72,37 @@ class FredClient:
         return {i: self.series(i, start) for i in ids}
 
 
+class FredCsvClient:
+    """키 없을 때 대체: fredgraph.csv (같은 관측값, 하루 1회 배치 규모)."""
+
+    name = "fred-csv"
+
+    def __init__(self, timeout: float = 90, tries: int = 2):
+        self.timeout, self.tries = timeout, tries  # 긴 일별 시계열은 응답이 10초 넘게 걸리기도 한다
+
+    def series(self, series_id: str, start: str = "2012-01-01") -> pd.Series:
+        q = urllib.parse.urlencode({"id": series_id, "cosd": start})
+        req = urllib.request.Request(f"{CSV}?{q}")  # 기본 UA 유지 — 임의 UA는 FRED가 끊는다
+        err = None
+        for _ in range(self.tries):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    df = pd.read_csv(r, na_values=[".", ""])
+                break
+            except Exception as e:
+                err = e
+        else:
+            raise FredError(f"{series_id} 수집 실패(CSV): {type(err).__name__}") from None
+        if df.shape[1] < 2:
+            raise FredError(f"{series_id} CSV 형식 다름")
+        s = pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").to_numpy(),
+                      index=pd.to_datetime(df.iloc[:, 0]), name=series_id)
+        return s.sort_index()
+
+    def frame(self, ids: list[str], start: str = "2012-01-01") -> dict[str, pd.Series]:
+        return {i: self.series(i, start) for i in ids}
+
+
 class SyntheticFred:
     """오프라인 합성 매크로 시계열 (결정론적)."""
 
@@ -112,4 +144,8 @@ class SyntheticFred:
 
 
 def get_fred():
-    return SyntheticFred() if offline() else FredClient()
+    if offline():
+        return SyntheticFred()
+    if os.environ.get("FRED_API_KEY", "").strip():
+        return FredClient()
+    return FredCsvClient()

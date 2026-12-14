@@ -20,6 +20,15 @@ limits:
   feed_timeout_s: 15
   purge_after_days: 30  # 관리 화면에서 삭제한 리포트를 완전히 지우기까지
 
+rag:                       # 5단계: 지난 리포트 검색 (자유 질문 근거·VI 검색창)
+  embed_model: bge-m3      # Ollama 임베딩 (맥미니: ollama pull bge-m3). 없으면 낱말 검색만
+  top_k: 6                 # 근거로 넣을 청크 수
+  max_chars: 1600          # 근거로 넣을 검색 결과 글자 수 상한
+  per_report: 2            # 같은 리포트에서 최대 청크 수
+  keep_alive: 5m
+  timeout_s: 60
+  batch: 32
+
 kinds:
   ai:
     title: 주간 AI 트렌드

@@ -35,6 +35,39 @@ def _kw_matrix(kind: str, year: int):
     return {**m, "basis": sorted(m["basis"])}
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _search(q: str):
+    from pf.briefing import rag
+
+    return [h.__dict__ for h in rag.search(q, k=8)]
+
+
+def search_box() -> None:
+    """5단계 RAG: 지난 리포트 검색 (입력할 때만 임베딩 1회, 화면 조회 시 0회)."""
+    with st.expander("지난 리포트에서 찾기", expanded=bool(st.session_state.get("bf_q"))):
+        with st.form("bf_search", border=False):
+            c1, c2 = st.columns([5, 1])
+            q = c1.text_input("검색어", key="bf_q", placeholder="예: MCP, 3월 에이전트 AI, 최근 반도체 섹터, 연준 금리",
+                              label_visibility="collapsed")
+            c2.form_submit_button("찾기", width="stretch")
+        if not q.strip():
+            st.caption("낱말과 뜻이 가까운 문장을 함께 찾습니다(로컬 임베딩 bge-m3). '3월'처럼 달을 쓰면 그 달, "
+                       "'최근·지난 몇 주'를 쓰면 마지막 6주 안에서 찾습니다. 오른쪽 패널 질문도 같은 검색 결과를 근거로 씁니다.")
+            return
+        hits = _search(q.strip())
+        if not hits:
+            st.info("찾은 문장이 없습니다. 다른 낱말로 찾아보세요.")
+            return
+        for i, h in enumerate(hits):
+            body = h["text"].split("] ", 1)[-1]
+            link = f" · [기사 원문]({h['url']})" if h.get("url") else ""
+            c1, c2 = st.columns([6, 1])
+            c1.markdown(f"**{_short(h['period_end'])} · {view.KIND_LABEL[h['kind']]}** — {_md(body)}{link}")
+            if c2.button("리포트 →", key=f"bf_hit_{i}", width="stretch"):
+                st.session_state["briefing_jump"] = h["report_id"]
+                st.rerun()
+
+
 def _md(s: str) -> str:
     return (s or "").replace("~", "\\~").replace("$", "\\$")
 
@@ -59,6 +92,8 @@ def _head(title: str, origin: str, help_: str | None = None) -> None:
 st.title("VI. 주간 동향")
 st.caption("매주 토요일 08:00(KST) 맥미니가 공개 RSS와 시세로 만드는 주간 AI 트렌드·주간 증시 리포트 · "
            "숫자는 코드 계산, 문장은 로컬 AI 해설(근거 대조 통과분) · 연·월로 지난 리포트를 찾아봅니다")
+
+search_box()
 
 # ── 다른 화면(I. 시장 개요 카드)에서 특정 리포트로 들어온 경우: 위젯을 그리기 전에 선택값을 맞춘다 ──
 jump = st.session_state.pop("briefing_jump", None)
@@ -202,7 +237,10 @@ elif r["kind"] == "ai":
             headlines(secs["headlines"])
     if "trends" in secs:
         _head(secs["trends"]["title"], secs["trends"]["origin"])
-        cards(secs["trends"]["body"], 3)
+        if secs["trends"]["body"]:
+            cards(secs["trends"]["body"], 3)
+        else:  # 추적 키워드 언급이 없는 주 — 제목만 남지 않게 (2026 리허설)
+            st.caption("이번 주 기사에서 추적 키워드가 묶인 흐름이 없습니다. 위 '이번 주 빅 뉴스'를 보세요.")
     if "sectors" in secs:
         _head(secs["sectors"]["title"], secs["sectors"]["origin"], "산업 별칭이 나온 기사만 그 산업의 근거로 씁니다.")
         if secs["sectors"]["body"]:
@@ -226,7 +264,10 @@ else:  # 증시
         st.caption(f"기준일 {b.get('asof') or '—'} · 주간 등락 · VIX는 오르면 불안이 커진다는 뜻이라 색을 반대로 표시")
     if "drivers" in secs:
         _head(secs["drivers"]["title"], secs["drivers"]["origin"])
-        cards(secs["drivers"]["body"], 2)
+        if secs["drivers"]["body"]:
+            cards(secs["drivers"]["body"], 2)
+        else:
+            st.caption("이번 주 기사에서 추적 키워드가 묶인 요인이 없습니다. 아래 지수·종목 등락은 시세로 계산한 값입니다.")
     left, right = st.columns([1, 1], gap="large")
     with left:
         if "sectors" in secs:

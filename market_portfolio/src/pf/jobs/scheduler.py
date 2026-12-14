@@ -179,6 +179,15 @@ def main() -> int:
             process_queue()
         except Exception as e:  # 대기열 문제가 매일 배치를 멈추지 않게
             log(f"[briefing] 대기열 처리 실패: {type(e).__name__}: {e}")
+        try:  # 5단계 RAG: 새·다시 생성·이관 리포트 색인 (할 일 없으면 Ollama 안 부름)
+            from pf.briefing.rag import index_pending
+
+            res = index_pending()
+            if res["indexed"] or res.get("note") not in (None, "DB 없음"):
+                log(f"[rag] 색인 {res['indexed']}건 · 청크 {res['chunks']} · {res['embedder'] or '벡터 없음'}"
+                    + (f" · {res['note']}" if res.get("note") else ""))
+        except Exception as e:
+            log(f"[rag] 색인 실패: {type(e).__name__}: {e}")
 
     queue()
     maybe_weekly()  # 재부팅·매일 배치가 길어져 주간 시각을 지나친 경우도 여기서 채운다
