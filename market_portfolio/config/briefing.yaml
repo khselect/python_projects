@@ -20,6 +20,24 @@ limits:
   feed_timeout_s: 15
   purge_after_days: 30  # 관리 화면에서 삭제한 리포트를 완전히 지우기까지
 
+backfill:                  # 지난 주 보충 생성 (briefing-backfill): Google News RSS 검색, after/before 날짜 조건, 키 없음
+  hl: en-US
+  gl: US
+  ceid: US:en
+  delay_s: 1.5             # 검색 요청 사이 쉬는 시간
+  queries:                 # 주마다 종류별로 이 질의들을 검색해 합친다 (같은 URL·제목은 하나만)
+    ai:
+      - artificial intelligence
+      - OpenAI OR Anthropic OR Gemini OR "Meta AI"
+      - AI agents OR agentic AI OR AI model
+      - AI chips OR Nvidia OR "data center"
+      - {q: 인공지능 OR 생성형 AI, hl: ko, gl: KR, ceid: "KR:ko"}
+    stock:
+      - stock market Nasdaq Dow "S&P 500"
+      - Wall Street stocks week
+      - Federal Reserve OR Treasury yields OR inflation stocks
+      - earnings stocks shares
+
 rag:                       # 5단계: 지난 리포트 검색 (자유 질문 근거·VI 검색창)
   embed_model: bge-m3      # Ollama 임베딩 (맥미니: ollama pull bge-m3). 없으면 낱말 검색만
   top_k: 6                 # 근거로 넣을 청크 수

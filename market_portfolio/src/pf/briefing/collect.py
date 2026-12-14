@@ -116,8 +116,18 @@ def parse_feed(xml_bytes: bytes, source: str, summary_chars: int = 280) -> list[
             if c is not None and (d := parse_date(c.text)):
                 break
         desc = _child(it, "description", "summary", "content", "encoded")
-        out.append(Article(norm_url(link), title, source, d.isoformat(timespec="seconds") if d else None,
-                           clean_text(desc.text if desc is not None else "", summary_chars)))
+        summ = clean_text(desc.text if desc is not None else "", summary_chars)
+        src = source
+        s_el = _child(it, "source")  # Google News 검색 RSS: <source>Reuters</source>, 제목 끝 ' - Reuters'
+        if s_el is not None and (s_el.text or "").strip():
+            src = clean_text(s_el.text)
+            if title.endswith(f" - {src}"):
+                title = title[: -len(src) - 3].strip()
+            if summ.startswith(title):  # 설명이 '제목 + 출처'뿐이면 요약으로 쓰지 않는다
+                summ = summ[len(title):].strip()
+            if summ in ("", src):
+                summ = ""
+        out.append(Article(norm_url(link), title, src, d.isoformat(timespec="seconds") if d else None, summ))
     return out
 
 

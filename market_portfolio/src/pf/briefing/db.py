@@ -239,7 +239,7 @@ def list_reports(con, *, kind: str | None = None, year: int | None = None, month
                  include_deleted: bool = False) -> list[dict]:
     """목록 (본문 제외). 연·월은 기간 끝(period_end) 기준."""
     q, args = "SELECT id, kind, iso_year, iso_week, period_start, period_end, title, summary, origin, status, model, " \
-              "created_at, deleted_at, source_file, " \
+              "created_at, deleted_at, source_file, json_extract(meta_json, '$.backfill') AS backfill, " \
               "(SELECT COUNT(*) FROM report_articles ra WHERE ra.report_id = reports.id) AS n_articles " \
               "FROM reports WHERE 1=1", []
     if not include_deleted:

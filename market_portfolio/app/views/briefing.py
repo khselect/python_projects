@@ -160,6 +160,8 @@ if r.get("model"):
     meta.append(r["model"])
 if r["origin"] == "import":
     meta.append(f"원본 {r['source_file']}")
+if (r.get("meta") or {}).get("backfill"):
+    meta.append("보충 생성(Google News 검색으로 그 주 기사를 다시 모음)")
 st.caption(" · ".join(meta))
 if "summary" in secs:
     with st.container(border=True):

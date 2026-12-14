@@ -95,7 +95,7 @@ with tab_list:
         df = pd.DataFrame([{
             "번호": r["id"], "종류": KIND[r["kind"]], "주차": f"{r['iso_year']}-W{r['iso_week']:02d}",
             "기간": f"{r['period_start']} ~ {r['period_end']}",
-            "출처": "이관" if r["origin"] == "import" else "배치", "상태": STATUS.get(r["status"], r["status"]),
+            "출처": "이관" if r["origin"] == "import" else "보충" if r.get("backfill") else "배치", "상태": STATUS.get(r["status"], r["status"]),
             "기사": r["n_articles"], "모델": r["model"] or "", "만든 때(KST)": _kst(r["created_at"]),
             "삭제 표시": _kst(r["deleted_at"]), "완전 삭제 예정": db.purge_due(r["deleted_at"]) or "",
         } for r in rows])

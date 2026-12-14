@@ -14,6 +14,7 @@
   python -m pf.jobs.run briefing-list [--year 2026] [--month 3] [--deleted]   목록
   python -m pf.jobs.run briefing-feeds [--kind ai]           RSS 피드 점검 (피드별 기사 수·실패 사유)
   python -m pf.jobs.run briefing-import <폴더|파일> [--replace] [--dry-run]   과거 스킬 리포트(HTML·DOCX·MD) 이관
+  python -m pf.jobs.run briefing-backfill --from 2026-01-01 [--to ..] [--kind ai] [--dry-run] [--replace]   지난 주 보충 생성
   python -m pf.jobs.run briefing-queue [--run]               관리 화면 '다시 생성' 대기열 보기 / 지금 처리
   python -m pf.jobs.run briefing-index [--rebuild]          지난 리포트 검색(RAG) 색인 (임베딩 bge-m3)
   python -m pf.jobs.run briefing-search "질문" [--kind ai]   지난 리포트 검색 결과 확인
@@ -28,7 +29,7 @@ import sys
 import time
 
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -264,6 +265,20 @@ def briefing_cmd(a) -> int:
         print(f"[briefing-import] 파일 {len(rows)}개 · 저장 {saved} · 건너뜀 {sum(r['result'] == '건너뜀' for r in rows)}"
               f" · 실패 {sum(r['result'] == '실패' for r in rows)}")
         return 0
+    if a.cmd == "briefing-backfill":
+        from pf.briefing import backfill
+
+        frm = date.fromisoformat(a.frm)
+        to = date.fromisoformat(a.to) if a.to else None
+        kinds = [a.kind] if a.kind else ["ai", "stock"]
+        print(f"[briefing-backfill] {frm} ~ {to or backfill.last_end()} · {', '.join(kinds)}"
+              + (" · 확인만(저장 안 함)" if a.dry_run else "") + (" · 있는 주도 교체" if a.replace else ""), flush=True)
+        rows = backfill.run(frm, to, kinds, replace=a.replace, dry_run=a.dry_run, delay=a.delay,
+                            log=lambda s: print(s, flush=True))
+        n = {k: sum(r["result"] == k for r in rows) for k in ("저장", "확인", "건너뜀", "기사 없음", "실패")}
+        print("[briefing-backfill] " + " · ".join(f"{k} {v}" for k, v in n.items() if v)
+              + ("" if a.dry_run else " — 색인은 배치 컨테이너가 1분 안에 (바로: briefing-index)"))
+        return 1 if n["실패"] else 0
     if a.cmd == "briefing-queue":
         if a.run:
             from pf.jobs.scheduler import process_queue
@@ -411,6 +426,13 @@ def main(argv=None) -> int:
     bsr.add_argument("query")
     bsr.add_argument("--kind", choices=["ai", "stock"])
     bsr.add_argument("-k", type=int, default=8)
+    bb = sub.add_parser("briefing-backfill")
+    bb.add_argument("--from", dest="frm", required=True, help="시작 날짜 YYYY-MM-DD (그 뒤 첫 금요일 주부터)")
+    bb.add_argument("--to", help="끝 날짜 (기본: 가장 최근에 끝난 주)")
+    bb.add_argument("--kind", choices=["ai", "stock"])
+    bb.add_argument("--replace", action="store_true", help="이미 있는 주도 다시 생성 (기존은 삭제 표시로 보관)")
+    bb.add_argument("--dry-run", action="store_true", help="기사 수만 확인 (LLM·저장 없음)")
+    bb.add_argument("--delay", type=float, help="검색 요청 사이 초 (기본 설정값 1.5)")
     bq = sub.add_parser("briefing-queue")
     bq.add_argument("--run", action="store_true")
     a = ap.parse_args(argv)

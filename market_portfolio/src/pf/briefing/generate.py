@@ -430,7 +430,7 @@ def assemble(ctx: Context, llm: dict, model: str | None, attempts: list[dict], w
 
 
 def generate(kind: str, end: date, *, cfg: dict | None = None, source=None, fetcher=None, db_path=None,
-             replace: bool = True) -> dict:
+             replace: bool = True, extra_meta: dict | None = None) -> dict:
     """리포트 1건 생성·저장. 반환: 요약 정보 (status.json·CLI 출력용)."""
     cfg = cfg or config()
     t0 = time.perf_counter()
@@ -442,6 +442,8 @@ def generate(kind: str, end: date, *, cfg: dict | None = None, source=None, fetc
     else:
         llm, attempts, model, why = ask_llm(ctx, ev, cfg)
     rep = assemble(ctx, llm, model, attempts, why, ev)
+    if extra_meta:
+        rep["meta"].update(extra_meta)
     with db.session(db_path) as con:
         rid = db.save_report(con, rep, replace=replace)
         info = {"report_id": rid, "status": rep["status"], "n_articles": len(ctx.articles),
