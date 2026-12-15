@@ -4,6 +4,7 @@
   python -m pf.jobs.run macro                                매크로 국면만 계산 (FRED_API_KEY 필요, 오프라인은 합성)
   python -m pf.jobs.run overview                             I. 시장 개요만 계산 (지수·원자재·국채·섹터)
   python -m pf.jobs.run macro-eval                           국면 점수 검증: 스트레스 구간 지연·오경보 (6개 vs 10개 지표)
+  python -m pf.jobs.run earnings-eval [--start 2018-01-01] [--show]   실적 반응 예측 검증: 몬테카를로 vs 머신러닝 (walk-forward)
   python -m pf.jobs.run publish [--group semis] [--cache]   그룹 실적 반응 계산·게시
   python -m pf.jobs.run record AVGO                          실적 전 예측 기록 보관
   python -m pf.jobs.run show AVGO                            게시 JSON 요약 출력 (digest)
@@ -399,6 +400,10 @@ def main(argv=None) -> int:
     sub.add_parser("overview")
     me = sub.add_parser("macro-eval")
     me.add_argument("--start", default="2007-01-01")
+    ee = sub.add_parser("earnings-eval")
+    ee.add_argument("--start", default="2018-01-01")
+    ee.add_argument("--show", action="store_true", help="저장된 결과만 요약")
+    ee.add_argument("--fresh", action="store_true", help="시세·실적일을 새로 받기 (기본: publish가 저장한 캐시)")
     p = sub.add_parser("publish")
     p.add_argument("--group", default="semis")
     p.add_argument("--cache", action="store_true", help="저장된 원천 데이터 재사용 (네트워크 호출 없음)")
@@ -484,6 +489,12 @@ def main(argv=None) -> int:
         from pf.macro.evaluate import publish_eval, report
 
         print(report(publish_eval(start=a.start)))
+        return 0
+    if a.cmd == "earnings-eval":
+        from pf.sim import backtest
+
+        s = backtest.load() if a.show else backtest.run(start=a.start, use_cache=not a.fresh)
+        print(backtest.report(s) if s else "결과 없음 — earnings-eval 먼저")
         return 0
     if a.cmd == "publish":
         t0 = time.perf_counter()

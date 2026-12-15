@@ -43,6 +43,7 @@ PYTHONPATH=src streamlit run app/main.py      # PF_OFFLINE=1(기본) → 합성 
 python -m pf.jobs.run daily                              # 매일 배치: 산업 그룹 10개 + 실적 1~5일 전 예측 기록
 python -m pf.jobs.run publish --group semis [--cache]   # 그룹 실적 반응 계산 → data/publish/ticker/*.json
 python -m pf.jobs.run show AVGO                          # 게시 결과 요약 (Claude에는 이것만 보여준다)
+python -m pf.jobs.run earnings-eval [--show]            # 실적 반응 예측 검증 MC vs ML (walk-forward, Claude에는 이 출력만)
 python -m pf.jobs.run record AVGO                        # 실적 전 예측 기록 → data/predictions/
 python -m pf.jobs.run ai [--show semis]                  # AI 해설 미리 생성만 / 1건 확인 (근거·시도·템플릿 사유)
 python -m pf.jobs.run briefing [--kind ai|stock] [--end YYYY-MM-DD]   # VI. 주간 동향 생성 (기본: 지난 7일, 두 종류)
