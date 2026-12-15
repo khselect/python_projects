@@ -23,7 +23,7 @@ from pf.briefing import analyze, collect, db
 from pf.briefing.collect import Article
 from pf.config import load_briefing, load_coverage, load_overview
 
-PROMPT_VERSION = 1  # 프롬프트·출력 형식을 바꾸면 올린다
+PROMPT_VERSION = 2  # v2(12-15): 지수 방향 줄 추가 · 프롬프트·출력 형식을 바꾸면 올린다
 MIN_ITEM, MAX_ITEM = 20, 600
 NOTICE = "이 리포트는 정보 제공 목적으로 작성되었으며, 투자 권유나 조언이 아닙니다."
 
@@ -150,6 +150,8 @@ def evidence(ctx: Context) -> str:
         L += ["", f"[수치] 주간 등락 (종가 기준, 기준일 {m.get('asof') or '—'})"]
         for r in m.get("indices", []):
             L.append(f"- {r['name']}: {_pct(r['chg_pct'])}" + (f" (종가 {r['last']:,.2f})" if r.get("last") is not None else ""))
+        d = _index_direction(ctx)
+        L.append(f"- 지수 방향(VIX 제외): 모두 {d} — '혼조'라고 쓰지 않는다" if d else "- 지수 방향(VIX 제외): 엇갈림")
         L.append("[섹터] (SPDR ETF 주간 등락)")
         for r in m.get("sectors", []):
             L.append(f"- {r['name'].replace('└ ', '')}: {_pct(r['chg_pct'])}")
@@ -188,6 +190,30 @@ def _refs(v) -> list[int]:
         return []
 
 
+def _index_direction(ctx: Context) -> str | None:
+    """VIX를 뺀 지수가 모두 오르면 '상승', 모두 내리면 '하락', 아니면 None (코드 계산)."""
+    if ctx.kind != "stock" or not ctx.market:
+        return None
+    chg = [r["chg_pct"] for r in ctx.market.get("indices", []) if r.get("id") != "VIX" and r.get("chg_pct") is not None]
+    if chg and all(c > 0 for c in chg):
+        return "상승"
+    if chg and all(c < 0 for c in chg):
+        return "하락"
+    return None
+
+
+def _fix_direction(text, ctx: Context):
+    """지수가 모두 같은 방향인 주의 '혼조세'·'혼조 마감'을 실제 방향으로 바꾼다.
+
+    1년치 보충 점검(12-15): gemma가 재시도에서도 '혼조세'를 되풀이해 요약 10건이 템플릿으로 바뀜.
+    방향은 코드가 계산한 값이라 숫자 원칙과 맞다. 다른 꼴의 '혼조'는 그대로 두어 _direction_issues가 막는다.
+    """
+    d = _index_direction(ctx)
+    if not d or not isinstance(text, str):
+        return text
+    return text.replace("혼조세", f"{d}세").replace("혼조 마감", f"{d} 마감").replace("혼조로 마감", f"{d}으로 마감")
+
+
 def _direction_issues(text: str, ctx: Context) -> list[str]:
     """지수가 모두 같은 방향인데 '혼조'라고 쓰면 탈락 (2026-11 보충 점검: 모두 하락·모두 상승 주에 '혼조세')."""
     if ctx.kind != "stock" or not ctx.market or "혼조" not in (text or ""):
@@ -211,7 +237,7 @@ def validate(raw: dict, ctx: Context, ev: str) -> tuple[dict, list[str]]:
     ok: dict = {}
     dropped: list[str] = []
     valid = ctx.refs
-    s = raw.get("summary")
+    s = _fix_direction(raw.get("summary"), ctx)
     if isinstance(s, str) and not (iss := item_issues(s, None, ev, valid, need_refs=False) + _direction_issues(s, ctx)):
         ok["summary"] = s.strip()
     else:
@@ -227,6 +253,8 @@ def validate(raw: dict, ctx: Context, ev: str) -> tuple[dict, list[str]]:
             if name_field and allowed is not None and nm not in allowed:
                 dropped.append(f"{key}[{j}]: 목록에 없는 이름 {nm!r}")
                 continue
+            if isinstance(it.get(text_field), str):
+                it[text_field] = _fix_direction(it[text_field], ctx)
             iss = item_issues(it.get(text_field, ""), it.get("refs"), ev, valid) + _direction_issues(
                 it.get(text_field, ""), ctx)
             if title_field:

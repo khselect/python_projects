@@ -447,3 +447,16 @@ def test_mixed_word_rejected_when_indices_same_direction():
 def test_match_name_ignores_word_order():
     assert generate._match_name("AI 에이전트", {"에이전트 AI", "MCP"}) == "에이전트 AI"
     assert generate._match_name("BIDU", {"NVDA"}) == "BIDU"
+
+
+def test_fix_direction_rewrites_mixed_word():
+    ctx = generate.Context(kind="stock", title="t", start=date(2026, 11, 21), end=date(2026, 11, 27), articles=[],
+                           keywords=[], emerging=[], sectors={}, feeds={},
+                           market={"indices": [{"id": "SPX", "name": "S&P", "chg_pct": 5.6},
+                                               {"id": "IXIC", "name": "나스닥", "chg_pct": 6.7},
+                                               {"id": "VIX", "name": "VIX", "chg_pct": -20.0}]})
+    t = generate._fix_direction("미국 증시는 이번 주 혼조세를 보였습니다.", ctx)
+    assert t == "미국 증시는 이번 주 상승세를 보였습니다." and not generate._direction_issues(t, ctx)
+    assert "모두 상승" in generate.evidence(ctx)
+    ctx.market["indices"][0]["chg_pct"] = -0.1                    # 엇갈린 주는 그대로
+    assert generate._fix_direction("혼조세", ctx) == "혼조세" and "엇갈림" in generate.evidence(ctx)
