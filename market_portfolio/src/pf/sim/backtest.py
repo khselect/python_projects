@@ -8,6 +8,8 @@
   기준 B  과거 비율    그 종목의 지난 반응 상승 비율(5건 가상 표본으로 50%에 축소), 범위 = 지난 반응의 5·95 분위
   MC      현재 V 화면  3성분 t 혼합(그룹 사전분포, κ=5) → 2만 회 추출 → P(상승)·5·95 분위
   ML      발표 전에 알 수 있는 값만 쓴 L2 로지스틱(P(상승)) + 릿지(|반응| 크기) → 범위 = 표준화 잔차 분위 × 예측 크기
+  MC 보정 MC 값을 지난 분기들의 시험 결과로만 보정 — P(상승)은 50% 쪽으로 축소(k = 지난 결과의 기울기),
+          범위는 중앙값 기준으로 c배 넓힘(c = 최근 8분기에서 90%를 맞히는 배수). 둘 다 그 분기 전에 정한다
   사후    ML + 실제 EPS 서프라이즈 — 발표 뒤에야 아는 값이라 예측에 못 쓴다. '서프라이즈를 미리 안다면' 상한 참고용
 지표: P(상승) — Brier(낮을수록 좋음, 동전 0.25)·로그 손실·AUC(0.5 = 무작위)·구간별 보정.
       분포 — 90% 범위 적중률(목표 90%)·평균 폭·구간 점수(폭 + 벗어난 만큼 벌점, 낮을수록 좋음)·CRPS(낮을수록 좋음).
@@ -41,8 +43,10 @@ KAPPA_RATE = 5.0         # 과거 비율 축소 가상 표본
 LAM_LOGIT, LAM_RIDGE = 5.0, 5.0
 FEATURES = ["n_prior", "up_rate", "mean_prior", "absmean_prior", "last_car1", "pre_ret20", "vol60",
             "mkt_ret20", "bmo", "beat_rate", "last_surprise", "vix"]
-METHODS = ("coin", "base", "mc", "ml")
-NAMES = {"coin": "동전(50%)", "base": "과거 비율", "mc": "몬테카를로(현재)", "ml": "머신러닝", "oracle": "사후(서프라이즈 앎)"}
+METHODS = ("coin", "base", "mc", "mcc", "ml")
+DIST = ("base", "mc", "mcc", "ml")
+CAL_RECENT_Q = 8        # MC 보정의 폭 계수는 최근 8분기 결과로 (반응이 커진 최근 해를 따라가게)
+NAMES = {"coin": "동전(50%)", "base": "과거 비율", "mc": "몬테카를로(현재)", "mcc": "MC 보정", "ml": "머신러닝", "oracle": "사후(서프라이즈 앎)"}
 
 
 # ── 데이터 ─────────────────────────────────────────────────────────
@@ -217,6 +221,7 @@ def walk_forward(df: pd.DataFrame, start: str = TEST_START, log=print) -> pd.Dat
         for gid, gx in train.groupby("group")["car1"]:
             if len(gx) >= mcfg["min_group_events"]:
                 priors[gid] = mixture.fit(gx.to_numpy(), nu=mcfg["nu"])
+        k_sh, c_w = _mc_calibration(out, str(q))
         for i, (idx, ev) in enumerate(test.iterrows()):
             hist = df[(df["ticker"] == ev["ticker"]) & (df["reaction_date"] < ev["event_date"])]["car1"].to_numpy()
             row = {"ticker": ev["ticker"], "group": ev["group"], "event_date": ev["event_date"].date().isoformat(),
@@ -234,8 +239,16 @@ def walk_forward(df: pd.DataFrame, start: str = TEST_START, log=print) -> pd.Dat
                 row["mc_p"] = float(np.mean(d > 0))
                 row["mc_lo"], row["mc_hi"] = np.percentile(d, [5, 95])
                 row["mc_crps"] = _crps(d[:2000], ev["car1"])
+                med = float(np.median(d))
+                row["mc_med"] = med
+                dc = med + c_w * (d - med)
+                row["mcc_p"] = 0.5 + k_sh * (row["mc_p"] - 0.5)
+                row["mcc_lo"], row["mcc_hi"] = np.percentile(dc, [5, 95])
+                row["mcc_crps"] = _crps(dc[:2000], ev["car1"])
+                row["cal_k"], row["cal_c"] = k_sh, c_w
             except Exception:
-                row["mc_p"] = row["mc_lo"] = row["mc_hi"] = row["mc_crps"] = np.nan
+                for f in ("mc_p", "mc_lo", "mc_hi", "mc_crps", "mc_med", "mcc_p", "mcc_lo", "mcc_hi", "mcc_crps"):
+                    row[f] = np.nan
             # ML
             k = test.index.get_loc(idx)
             row["ml_p"] = float(p_ml[k])
@@ -245,6 +258,26 @@ def walk_forward(df: pd.DataFrame, start: str = TEST_START, log=print) -> pd.Dat
             out.append(row)
         log(f"  {q}: 학습 {len(train)} · 시험 {len(test)} ({time.perf_counter() - t0:.0f}s)")
     return pd.DataFrame(out)
+
+
+def _mc_calibration(out: list[dict], q_now: str) -> tuple[float, float]:
+    """지난 분기 시험 결과(이미 예측·확인된 것)만으로 MC 보정값 (축소 k, 폭 c). 자료가 적으면 (1, 1)."""
+    past = [r for r in out if r["q"] < q_now and np.isfinite(r.get("mc_p", np.nan))]
+    if len(past) < 150:
+        return 1.0, 1.0
+    p = np.array([r["mc_p"] for r in past]) - 0.5
+    y = np.array([r["y"] for r in past]) - 0.5
+    k = float(np.clip((p @ y) / max(p @ p, 1e-12), 0.0, 1.0))
+    qs = sorted({r["q"] for r in past})[-CAL_RECENT_Q:]
+    rec = [r for r in past if r["q"] in qs]
+    m = []
+    for r in rec:
+        med, x = r["mc_med"], r["car1"]
+        half = (r["mc_hi"] - med) if x >= med else (med - r["mc_lo"])
+        if half > 1e-9:
+            m.append(abs(x - med) / half)
+    c = float(np.clip(np.quantile(m, 0.90), 0.8, 2.0)) if len(m) >= 100 else 1.0
+    return k, c
 
 
 # ── 지표 ──────────────────────────────────────────────────────────
@@ -304,7 +337,7 @@ def summarize(res: pd.DataFrame) -> dict:
            "up_rate": float(y.mean()), "prob": {}, "interval": {}, "calibration": {}}
     for m in (*METHODS, "oracle"):
         out["prob"][m] = prob_metrics(res[f"{m}_p"].to_numpy(), y)
-    for m in ("base", "mc", "ml"):
+    for m in DIST:
         out["interval"][m] = interval_metrics(res[f"{m}_lo"].to_numpy(), res[f"{m}_hi"].to_numpy(),
                                               res[f"{m}_crps"].to_numpy(), car)
         out["calibration"][m] = calibration(res[f"{m}_p"].to_numpy(), y)
@@ -314,23 +347,33 @@ def summarize(res: pd.DataFrame) -> dict:
         "brier": _boot_diff(r2, lambda d: np.mean((d["ml_p"] - d["y"]) ** 2) - np.mean((d["mc_p"] - d["y"]) ** 2)),
         "crps": _boot_diff(r2, lambda d: d["ml_crps"].mean() - d["mc_crps"].mean()),
     }
+    out["diff_mcc_minus_mc"] = {
+        "brier": _boot_diff(r2, lambda d: np.mean((d["mcc_p"] - d["y"]) ** 2) - np.mean((d["mc_p"] - d["y"]) ** 2)),
+        "crps": _boot_diff(r2, lambda d: d["mcc_crps"].mean() - d["mc_crps"].mean()),
+    }
+    out["diff_mcc_minus_coin_brier"] = _boot_diff(r2, lambda d: np.mean((d["mcc_p"] - d["y"]) ** 2) - 0.25)
+    last = res[ok].iloc[-1]
+    out["mc_calibration_now"] = {"k": float(last["cal_k"]), "c": float(last["cal_c"])}
     out["diff_mc_minus_coin_brier"] = _boot_diff(r2, lambda d: np.mean((d["mc_p"] - d["y"]) ** 2) - 0.25)
     # 크기 예측: 예측 폭과 실제 |반응|의 순위 상관
     out["size_rank_corr"] = {m: float(pd.Series(res[f"{m}_hi"] - res[f"{m}_lo"]).rank().corr(res["car1"].abs().rank()))
-                             for m in ("base", "mc", "ml")}  # 스피어만 = 순위의 피어슨 (SciPy 없이)
+                             for m in DIST}  # 스피어만 = 순위의 피어슨 (SciPy 없이)
     # 종목별 MC (V 화면 '보정 관문'에 쓸 값)
     tick = {}
     for t, d in res[ok].groupby("ticker"):
         tick[t] = {"n": int(len(d)), "brier": float(np.mean((d["mc_p"] - d["y"]) ** 2)),
                    "cover90": float(np.mean((d["car1"] >= d["mc_lo"]) & (d["car1"] <= d["mc_hi"]))),
-                   "brier_coin": 0.25}
+                   "brier_coin": 0.25,
+                   "mcc_brier": float(np.mean((d["mcc_p"] - d["y"]) ** 2)),
+                   "mcc_cover90": float(np.mean((d["car1"] >= d["mcc_lo"]) & (d["car1"] <= d["mcc_hi"])))}
     out["by_ticker_mc"] = tick
     by_year = {}
     res = res.assign(year=res["event_date"].str[:4])
     for yv, d in res.groupby("year"):
         by_year[yv] = {"n": int(len(d)), **{f"{m}_brier": float(np.mean((d[f"{m}_p"] - d["y"]) ** 2))
-                                            for m in ("base", "mc", "ml") if d[f"{m}_p"].notna().all()},
-                       "mc_cover90": float(np.mean((d["car1"] >= d["mc_lo"]) & (d["car1"] <= d["mc_hi"])))}
+                                            for m in ("base", "mc", "mcc", "ml") if d[f"{m}_p"].notna().all()},
+                       "mc_cover90": float(np.mean((d["car1"] >= d["mc_lo"]) & (d["car1"] <= d["mc_hi"]))),
+                       "mcc_cover90": float(np.mean((d["car1"] >= d["mcc_lo"]) & (d["car1"] <= d["mcc_hi"])))}
     out["by_year"] = by_year
     return out
 
@@ -366,7 +409,7 @@ def report(s: dict) -> str:
         p = s["prob"][m]
         L.append(f"  {NAMES[m]:<14} n={p['n']:<5} {p['brier']:.4f}   {p['logloss']:.4f}   {p['auc']:.3f}")
     L.append("90% 범위   적중률(목표 0.90)  평균 폭  구간 점수(낮을수록)  CRPS(낮을수록)  폭↔|반응| 순위상관")
-    for m in ("base", "mc", "ml"):
+    for m in DIST:
         i = s["interval"][m]
         L.append(f"  {NAMES[m]:<14} {i['cover90']:.3f}   {i['width90']:.2%}   {i['interval_score']:.4f}   "
                  f"{i['crps']:.4f}   {s['size_rank_corr'][m]:.3f}")
@@ -375,14 +418,22 @@ def report(s: dict) -> str:
              f" · CRPS {d['crps'][0]:+.4f} / {d['crps'][1]:+.4f} / {d['crps'][2]:+.4f}  (음수 = ML이 나음)")
     c = s["diff_mc_minus_coin_brier"]
     L.append(f"MC − 동전 Brier: {c[0]:+.4f} / {c[1]:+.4f} / {c[2]:+.4f}  (음수 = 동전보다 나음)")
+    if "diff_mcc_minus_mc" in s:
+        d2, c2, kc = s["diff_mcc_minus_mc"], s["diff_mcc_minus_coin_brier"], s["mc_calibration_now"]
+        L.append(f"MC 보정 − MC: Brier {d2['brier'][0]:+.4f} / {d2['brier'][1]:+.4f} / {d2['brier'][2]:+.4f} · CRPS "
+                 f"{d2['crps'][0]:+.4f} / {d2['crps'][1]:+.4f} / {d2['crps'][2]:+.4f} · MC 보정 − 동전 Brier "
+                 f"{c2[0]:+.4f} / {c2[1]:+.4f} / {c2[2]:+.4f} · 지금 보정값 k={kc['k']:.2f} c={kc['c']:.2f}")
     L.append("보정 (예측 구간 → 실제 상승 비율)")
-    for m in ("mc", "ml"):
+    for m in ("mc", "mcc", "ml"):
         L.append(f"  {NAMES[m]}: " + " | ".join(f"{r['bin']} n{r['n']} 예측{r['p_mean']:.2f}→실제{r['up_rate']:.2f}"
                                                for r in s["calibration"][m]))
-    L.append("연도별 Brier(과거비율/MC/ML)·MC 90% 적중: " + " | ".join(
+    L.append("연도별 Brier(과거비율/MC/MC보정/ML)·90% 적중(MC/MC보정): " + " | ".join(
         f"{y} n{v['n']} {v.get('base_brier', float('nan')):.3f}/{v.get('mc_brier', float('nan')):.3f}/"
-        f"{v.get('ml_brier', float('nan')):.3f}·{v['mc_cover90']:.2f}" for y, v in s["by_year"].items()))
+        f"{v.get('mcc_brier', float('nan')):.3f}/{v.get('ml_brier', float('nan')):.3f}·"
+        f"{v['mc_cover90']:.2f}/{v.get('mcc_cover90', float('nan')):.2f}" for y, v in s["by_year"].items()))
     tk = s["by_ticker_mc"]
     good = [t for t, v in tk.items() if v["n"] >= 20 and v["brier"] <= 0.25 and 0.85 <= v["cover90"] <= 0.95]
     L.append(f"종목별 MC 관문(표본 20↑·Brier ≤ 0.25·90% 적중 0.85~0.95) 통과 {len(good)}/{len(tk)}: {', '.join(sorted(good)) or '없음'}")
+    good2 = [t for t, v in tk.items() if v["n"] >= 20 and v.get("mcc_brier", 1) <= 0.25 and 0.85 <= v.get("mcc_cover90", 0) <= 0.95]
+    L.append(f"종목별 MC 보정 관문 통과 {len(good2)}/{len(tk)}: {', '.join(sorted(good2)) or '없음'}")
     return "\n".join(L)
