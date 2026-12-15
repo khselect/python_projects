@@ -124,8 +124,9 @@ footer { margin-top: 56px; font-size: 13px; color: var(--ink-3); border-top: 1px
     <li><a href="#tour">1. 화면 둘러보기</a></li>
     <li><a href="#macro">2. 국면 점수 계산기</a></li>
     <li><a href="#sim">3. 반응 분포 시뮬레이터</a></li>
-    <li><a href="#synth">4. 종합 판단 연습</a></li>
-    <li><a href="#terms">5. 용어</a></li>
+    <li><a href="#verify">4. 예측은 얼마나 맞나</a></li>
+    <li><a href="#synth">5. 종합 판단 연습</a></li>
+    <li><a href="#terms">6. 용어</a></li>
   </ul>
 </nav>
 
@@ -187,9 +188,31 @@ footer { margin-top: 56px; font-size: 13px; color: var(--ink-3); border-top: 1px
   </div>
 </section>
 
+<!-- ───────── 예측 검증 (v0.34) ───────── -->
+<section id="verify">
+  <h2>4. 예측은 얼마나 맞나</h2>
+  <p class="note">V의 P(상승)·90% 구간이 과거에 실제로 맞았는지는 맥미니에서 <code>python -m pf.jobs.run earnings-eval</code>로 검증합니다. 2018년부터 분기마다 그때까지의 자료로만 다시 계산해 다음 분기를 맞혀 봅니다(walk-forward). 지금 화면의 <b>몬테카를로</b>, 발표 전 값만 쓴 <b>머신러닝</b>, 기준선(동전·과거 비율)을 같은 조건에서 비교합니다. 이번 분기 EPS 서프라이즈는 발표 순간에야 알 수 있어 예측 입력으로 쓰지 않습니다(사후 참고만). 아래에서 두 핵심 점수를 직접 만져 보세요.</p>
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:16px">상승 확률 — Brier 점수</h3>
+      <label class="sl">예측 확률<input type="range" id="vP" min="30" max="80" step="1" value="60"><output id="oP"></output></label>
+      <label class="sl">실제 상승<input type="range" id="vR" min="30" max="80" step="1" value="52"><output id="oR"></output></label>
+      <div class="kpis" id="vK1"></div>
+      <p class="note" id="vT1" style="margin-top:10px"></p>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:16px">90% 범위 — 적중률</h3>
+      <label class="sl">범위 폭<input type="range" id="vW" min="50" max="200" step="5" value="100"><output id="oW"></output></label>
+      <div class="kpis" id="vK2"></div>
+      <p class="note" id="vT2" style="margin-top:10px"></p>
+    </div>
+  </div>
+  <p class="note" style="margin-top:12px">실적 반응의 <b>방향</b>은 원래 거의 맞히기 어렵습니다. Brier 0.245~0.25면 정상 수준입니다. <b>크기</b>(얼마나 크게 움직일지)는 변동성·과거 반응 크기로 어느 정도 예측됩니다. 그래서 확률과 범위를 따로 평가합니다. 결과 해석과 화면 반영 계획: <code>docs/earnings-eval.md</code>.</p>
+</section>
+
 <!-- ───────── 종합 판단 연습 ───────── -->
 <section id="synth">
-  <h2>4. 종합 판단 연습</h2>
+  <h2>5. 종합 판단 연습</h2>
   <p class="note">오른쪽 종합 인사이트 패널의 규칙입니다. 매크로 → 그룹 → 종목 순으로 위 층을 우선하고, 점수를 평균내지 않습니다(평균은 충돌을 숨기기 때문).</p>
   <div class="presets">
     <button class="btn" data-syn="3,0.01,0.35,-0.07">예시 1 · 모두 우호</button>
@@ -215,12 +238,18 @@ footer { margin-top: 56px; font-size: 13px; color: var(--ink-3); border-top: 1px
 
 <!-- ───────── 용어 ───────── -->
 <section id="terms">
-  <h2>5. 용어</h2>
+  <h2>6. 용어</h2>
   <dl class="terms">
     <div><dt>초과수익률</dt><dd>종목 수익률 − β × 벤치마크(그룹 ETF) 수익률. 시장 전체 움직임을 뺀 종목 고유의 반응.</dd></div>
     <div><dt>반응일</dt><dd>실적이 주가에 처음 반영되는 날. 장 마감 후 발표면 다음 거래일, 개장 전 발표면 당일.</dd></div>
     <div><dt>90% 구간</dt><dd>결과의 가운데 90%가 들어가는 범위(5% ~ 95% 위치). 아래쪽 끝이 "나쁠 때의 크기".</dd></div>
     <div><dt>CVaR 5%</dt><dd>가장 나쁜 5% 경우들의 평균. 90% 하단보다 더 나쁜 쪽을 요약한 숫자.</dd></div>
+    <div><dt>walk-forward</dt><dd>과거 시점마다 그때까지의 자료로만 학습하고 바로 다음 기간을 맞혀 보는 검증. 미래 정보가 섞이지 않습니다(earnings-eval은 분기 단위).</dd></div>
+    <div><dt>Brier 점수</dt><dd>(예측 확률 − 실제 0/1)²의 평균. 낮을수록 좋고, 항상 50%라고 하는 동전은 0.25.</dd></div>
+    <div><dt>AUC</dt><dd>실제로 오른 이벤트에 더 높은 확률을 줬는지(순서) 보는 점수. 0.5 = 무작위, 1 = 완벽.</dd></div>
+    <div><dt>90% 적중률</dt><dd>실제 결과가 90% 범위 안에 든 비율. 0.90 근처가 정직한 범위, 낮으면 위험을 작게 본 것.</dd></div>
+    <div><dt>CRPS</dt><dd>예측 분포 전체가 실제 값에 얼마나 가까웠는지 재는 점수. 낮을수록 좋음. 분포 예측의 대표 지표.</dd></div>
+    <div><dt>EPS 서프라이즈</dt><dd>(실제 EPS − 예상 EPS) / 예상. 발표 순간에야 알 수 있어 발표 전 확률의 입력으로는 쓸 수 없습니다(미래 정보 누수).</dd></div>
     <div><dt>CAR</dt><dd>누적 초과수익률. 실적일 전후 여러 날의 초과수익을 더한 값. IV. 그룹 상세의 곡선.</dd></div>
     <div><dt>국면 점수</dt><dd>매크로 층 6개 + 시장 층 4개, 10개 지표의 우호(+1)·중립(0)·비우호(−1) 합(−10~+10). +4 이상 확장, −4 이하 위험회피. VIX ≥ 30 또는 나스닥100 고점 대비 −20% 이하면 급변 규칙으로 위험회피(급변), 해제는 VIX 25 미만·나스닥100 −15%보다 회복이 5거래일 연속일 때.</dd></div>
     <div><dt>급변 규칙</dt><dd>VIX ≥ 30 또는 나스닥100 고점 대비 −20% 이하면 점수와 관계없이 위험회피(급변). 해제는 진정이 5거래일 연속 — 진정 = VIX 25 미만·나스닥100 −15%보다 회복, 또는 VIX가 진입 뒤 최고의 절반 이하·나스닥100이 진입 뒤 최저 +20%(바닥 반등). 풀린 뒤에는 새 충격(VIX 21일 최고·나스닥100 21일 최저)일 때만 다시 켜짐.</dd></div>
@@ -489,6 +518,34 @@ document.querySelectorAll('[data-syn]').forEach(b => b.onclick = () => {
   sMacro.value = a; sGroup.value = g * 100; sPdown.value = p * 100; sTail.value = t * 100; renderSynth();
 });
 renderSynth();
+// ── 4. 예측 검증: Brier · 90% 적중률 (pf.sim.backtest와 같은 정의) ──
+(function () {
+  const $ = id => document.getElementById(id);
+  // 스튜던트 t(ν=4) 누적분포 (닫힌 꼴) — 실제 반응이 화면 분포 모양을 따른다고 가정
+  const t4cdf = x => 0.5 + (3 / 8) * (x / Math.sqrt(1 + x * x / 4)) * (1 - x * x / (12 * (1 + x * x / 4)));
+  const Q95 = 2.1318;  // t(4)의 95% 분위
+  const kpi = (k, v) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  function render() {
+    const p = $('vP').value / 100, r = $('vR').value / 100, w = $('vW').value / 100;
+    $('oP').textContent = Math.round(p * 100) + '%'; $('oR').textContent = Math.round(r * 100) + '%'; $('oW').textContent = '×' + w.toFixed(2);
+    const brier = r * (1 - p) ** 2 + (1 - r) * p ** 2, diff = brier - 0.25;
+    $('vK1').innerHTML = kpi('이 예측의 Brier', brier.toFixed(4)) + kpi('동전(50%)', '0.2500') + kpi('차이', (diff > 0 ? '+' : '') + diff.toFixed(4));
+    $('vT1').textContent = diff < -0.0005
+      ? `"${Math.round(p * 100)}%"라고 한 이벤트가 실제로 ${Math.round(r * 100)}% 올랐다면 동전보다 낫습니다. 실제 비율과 같은 방향으로 50%에서 벗어난 예측만 점수를 얻습니다.`
+      : diff > 0.0005
+        ? `실제 비율(${Math.round(r * 100)}%)보다 지나치게 확신해서 동전보다 나쁩니다. 적은 표본에 맞춘 확률이 흔히 이렇게 됩니다. 이럴 때는 50% 쪽으로 줄이는 편이 낫습니다.`
+        : '동전과 거의 같습니다. 방향 예측력이 없다는 뜻입니다.';
+    const cover = 2 * t4cdf(w * Q95) - 1;
+    $('vK2').innerHTML = kpi('실제 적중률', (cover * 100).toFixed(1) + '%') + kpi('목표', '90%') + kpi('폭', (w * 100).toFixed(0) + '%');
+    $('vT2').textContent = cover < 0.85
+      ? '범위가 너무 좁습니다. 실제 반응이 범위를 자주 벗어나므로 손실 쪽 숫자(90% 하단)가 실제보다 작게 보입니다. 가장 먼저 고칠 오류입니다.'
+      : cover > 0.95
+        ? '범위가 너무 넓습니다. 안전하지만 정보가 적습니다. 구간 점수(폭 + 벗어난 벌점)가 나빠집니다.'
+        : '정직한 범위입니다. 검증 결과가 이 근처(0.85~0.95)면 V 화면에 "검증됨"을 표시할 계획입니다.';
+  }
+  ['vP', 'vR', 'vW'].forEach(id => $(id).oninput = render);
+  render();
+})();
 </script>
 </body>
 </html>
